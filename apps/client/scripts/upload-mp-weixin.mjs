@@ -3,6 +3,7 @@
 //   pnpm --filter @florist/client build:mp-weixin
 //   pnpm --filter @florist/client upload:mp-weixin
 // miniprogram-ci 装在 ~/.florist/tools（不占项目依赖）；上传密钥默认读 ~/.florist/private.<appid>.key
+import dns from 'node:dns'
 import fs from 'node:fs'
 import { createRequire } from 'node:module'
 import os from 'node:os'
@@ -18,6 +19,8 @@ const version = process.env.MP_VERSION || pkg.version
 const desc = process.env.MP_DESC || `本地构建上传 ${new Date().toISOString().slice(0, 16).replace('T', ' ')}`
 const qrcodeOutputDest = process.env.MP_QR_OUTPUT || path.join(os.homedir(), '.florist', 'preview-qr.jpg')
 const setting = { es6: true, es7: true, minify: true, autoPrefixWXSS: true }
+// 微信后台 IP 白名单只认 IPv4；双栈网络下默认走 IPv6 会被判 invalid ip，这里固定用 IPv4 出口
+dns.setDefaultResultOrder('ipv4first')
 
 function loadCi() {
   const candidates = [
