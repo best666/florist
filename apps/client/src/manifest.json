@@ -32,7 +32,7 @@
   },
   "quickapp": {},
   "mp-weixin": {
-    "appid": "wx0000000000000000",
+    "appid": "wx25e01532b4aea040",
     "setting": {
       "urlCheck": false,
       "es6": true,
@@ -43,11 +43,7 @@
     "optimization": {
       "subPackages": true
     },
-    "mergeVirtualHostAttributes": true,
-    "requiredPrivateInfos": [
-      "chooseMedia",
-      "chooseImage"
-    ]
+    "mergeVirtualHostAttributes": true
   },
   "mp-alipay": {
     "usingComponents": true

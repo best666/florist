@@ -13,6 +13,7 @@
     "build:h5": "uni build",
     "prebuild:mp-weixin": "pnpm --filter @florist/contracts build",
     "build:mp-weixin": "uni build -p mp-weixin",
+    "upload:mp-weixin": "node scripts/upload-mp-weixin.mjs",
     "prebuild:prod": "pnpm --filter @florist/contracts build",
     "build:prod": "uni build --mode production",
     "typecheck": "vue-tsc --noEmit -p tsconfig.json"

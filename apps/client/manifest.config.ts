@@ -14,10 +14,10 @@ function resolveMode(): string {
   return args.includes('build') ? 'production' : 'development'
 }
 
-const env = { ...loadEnv(resolveMode(), path.resolve(process.cwd(), 'env')), ...process.env }
+const env = { ...loadEnv(resolveMode(), path.resolve(process.cwd(), 'env'), ''), ...process.env }
 const appTitle = env.VITE_APP_TITLE || '植愈日记'
-const appId = process.env.VITE_UNI_APPID || '__UNI__FLORIST'
-const weixinAppId = process.env.VITE_WX_APPID || 'wx0000000000000000'
+const appId = env.VITE_UNI_APPID || '__UNI__FLORIST'
+const weixinAppId = env.VITE_WX_APPID || 'wx25e01532b4aea040'
 
 export default defineManifestConfig({
   name: appTitle,
@@ -47,7 +47,6 @@ export default defineManifestConfig({
     },
     usingComponents: true,
     mergeVirtualHostAttributes: true,
-    requiredPrivateInfos: ['chooseMedia', 'chooseImage'] as unknown as ['getLocation'],
   },
   uniStatistics: {
     enable: false,

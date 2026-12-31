@@ -41,6 +41,8 @@ Thumbs.db
 # Secrets and credentials
 credentials*
 *secret*
+*.key
+*.pem
 
 # NPM registry auth
 .npmrc
