@@ -49,23 +49,24 @@ services:
     networks:
       - florist-internal
     environment:
-      - LLM_BASE_URL=${LLM_BASE_URL}
-      - LLM_API_KEY=${LLM_API_KEY}
-      - LLM_MODEL=${LLM_MODEL}
-      - VISION_PROVIDER=${VISION_PROVIDER}
-      - VISION_FALLBACK_ORDER=${VISION_FALLBACK_ORDER}
-      - BAIDU_PLANT_API_KEY=${BAIDU_PLANT_API_KEY}
-      - BAIDU_PLANT_SECRET_KEY=${BAIDU_PLANT_SECRET_KEY}
-      - DASHSCOPE_API_KEY=${DASHSCOPE_API_KEY}
-      - QWEN_VL_MODEL=${QWEN_VL_MODEL}
-      - PLANT_ID_API_KEY=${PLANT_ID_API_KEY}
-      - EMBEDDING_BASE_URL=${EMBEDDING_BASE_URL}
-      - EMBEDDING_API_KEY=${EMBEDDING_API_KEY}
-      - EMBEDDING_MODEL=${EMBEDDING_MODEL}
+      - LLM_BASE_URL=${LLM_BASE_URL:-https://api.deepseek.com/v1}
+      - LLM_API_KEY=${LLM_API_KEY:-}
+      - LLM_MODEL=${LLM_MODEL:-deepseek-chat}
+      - VISION_PROVIDER=${VISION_PROVIDER:-baidu}
+      - VISION_FALLBACK_ORDER=${VISION_FALLBACK_ORDER:-baidu,qwen-vl}
+      - BAIDU_PLANT_API_KEY=${BAIDU_PLANT_API_KEY:-}
+      - BAIDU_PLANT_SECRET_KEY=${BAIDU_PLANT_SECRET_KEY:-}
+      - DASHSCOPE_API_KEY=${DASHSCOPE_API_KEY:-}
+      - QWEN_VL_MODEL=${QWEN_VL_MODEL:-qwen3-vl-plus}
+      - PLANT_ID_API_KEY=${PLANT_ID_API_KEY:-}
+      - EMBEDDING_BASE_URL=${EMBEDDING_BASE_URL:-https://dashscope.aliyuncs.com/compatible-mode/v1}
+      - EMBEDDING_API_KEY=${EMBEDDING_API_KEY:-}
+      - EMBEDDING_MODEL=${EMBEDDING_MODEL:-text-embedding-v3}
       - API_KEY=${AI_AGENT_API_KEY}
       - CHROMA_PERSIST_DIR=/app/data/chroma
     volumes:
-      - agent-data:/app/data
+      # 只挂载向量库目录；挂 /app/data 会盖住镜像内的 data/knowledge，知识库变成 0 条
+      - agent-data:/app/data/chroma
     deploy:
       resources:
         limits:
@@ -98,8 +99,8 @@ services:
       CORS_ORIGIN: ${CORS_ORIGIN}
       SESSION_SECRET: ${SESSION_SECRET}
       WECHAT_MINI_PROGRAM_APP_ID: ${WECHAT_MINI_PROGRAM_APP_ID}
-      WECHAT_MINI_PROGRAM_APP_SECRET: ${WECHAT_MINI_PROGRAM_APP_SECRET}
-      WECHAT_MINIPROGRAM_ENV_VERSION: ${WECHAT_MINIPROGRAM_ENV_VERSION}
+      WECHAT_MINI_PROGRAM_APP_SECRET: ${WECHAT_MINI_PROGRAM_APP_SECRET:-}
+      WECHAT_MINIPROGRAM_ENV_VERSION: ${WECHAT_MINIPROGRAM_ENV_VERSION:-release}
       AI_AGENT_URL: ${AI_AGENT_URL}
       AI_AGENT_API_KEY: ${AI_AGENT_API_KEY}
     volumes:
