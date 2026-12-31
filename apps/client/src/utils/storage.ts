@@ -1,109 +1,101 @@
-import type { Nullable, StoragePayload } from '@/interfaces'
-import { getStorageAesKey, getStorageNamespace } from './env'
-import { decryptTextByAes, encryptTextByAes } from './crypto'
+import type { DailyAdviceItem, IUser, WeatherSnapshot } from '@florist/contracts'
 
-export interface PersistStorageOptions {
-  expiresInMs?: number
-  namespace?: string
+const TOKEN_KEY = 'auth_token'
+const USER_KEY = 'user'
+const ADVICE_KEY = 'daily_advice'
+
+export interface AdviceCache {
+  date: string
+  weather: WeatherSnapshot | null
+  items: DailyAdviceItem[]
 }
 
-function resolveNamespace(namespace?: string): string {
-  return namespace ?? getStorageNamespace()
-}
-
-function resolveStorageKey(key: string, namespace?: string): string {
-  return `${resolveNamespace(namespace)}:${key}`
-}
-
-function encrypt(raw: string): string {
-  return (
-    encryptTextByAes(raw, {
-      secretKey: getStorageAesKey(),
-    }) ?? ''
-  )
-}
-
-function decrypt(cipherText: string): string {
-  return (
-    decryptTextByAes(cipherText, {
-      secretKey: getStorageAesKey(),
-    }) ?? ''
-  )
-}
-
-function createPayload<TValue>(
-  value: TValue,
-  options?: PersistStorageOptions,
-): StoragePayload<TValue> {
-  return {
-    value,
-    expiredAt: options?.expiresInMs ? Date.now() + options.expiresInMs : null,
-  }
-}
-
-export function setEncryptedStorage<TValue>(
-  key: string,
-  value: TValue,
-  options?: PersistStorageOptions,
-): void {
-  const storageKey = resolveStorageKey(key, options?.namespace)
-  const payload = createPayload(value, options)
-  uni.setStorageSync(storageKey, encrypt(JSON.stringify(payload)))
-}
-
-export function getEncryptedStorage<TValue>(
-  key: string,
-  options?: PersistStorageOptions,
-): Nullable<TValue> {
-  const storageKey = resolveStorageKey(key, options?.namespace)
-  const rawValue = uni.getStorageSync(storageKey)
-
-  if (typeof rawValue !== 'string' || rawValue.length === 0) {
-    return null
-  }
-
+export function getStoredToken(): string {
   try {
-    const parsedPayload = JSON.parse(decrypt(rawValue)) as StoragePayload<TValue>
-
-    if (parsedPayload.expiredAt && parsedPayload.expiredAt <= Date.now()) {
-      uni.removeStorageSync(storageKey)
-      return null
-    }
-
-    return parsedPayload.value
+    const value = uni.getStorageSync(TOKEN_KEY)
+    return typeof value === 'string' ? value : ''
   }
   catch {
-    uni.removeStorageSync(storageKey)
+    return ''
+  }
+}
+
+export function setStoredToken(token: string): void {
+  try {
+    if (token.length > 0) {
+      uni.setStorageSync(TOKEN_KEY, token)
+    }
+    else {
+      uni.removeStorageSync(TOKEN_KEY)
+    }
+  }
+  catch {
+    // 存储失败不影响内存态
+  }
+}
+
+export function getStoredUser(): IUser | null {
+  try {
+    const value = uni.getStorageSync(USER_KEY)
+    if (value && typeof value === 'object' && typeof (value as IUser).id === 'string') {
+      return value as IUser
+    }
+    return null
+  }
+  catch {
     return null
   }
 }
 
-export function removeEncryptedStorage(
-  key: string,
-  options?: PersistStorageOptions,
-): void {
-  uni.removeStorageSync(resolveStorageKey(key, options?.namespace))
+export function setStoredUser(user: IUser | null): void {
+  try {
+    if (user) {
+      uni.setStorageSync(USER_KEY, user)
+    }
+    else {
+      uni.removeStorageSync(USER_KEY)
+    }
+  }
+  catch {
+    // 存储失败不影响内存态
+  }
 }
 
-export function clearEncryptedStorage(namespace?: string): void {
-  const targetNamespace = resolveNamespace(namespace)
-  const storageInfo = uni.getStorageInfoSync()
-
-  storageInfo.keys
-    .filter(key => key.startsWith(`${targetNamespace}:`))
-    .forEach(key => {
-      uni.removeStorageSync(key)
-    })
+export function getStoredAdvice(): AdviceCache | null {
+  try {
+    const value = uni.getStorageSync(ADVICE_KEY)
+    if (value && typeof value === 'object' && typeof (value as AdviceCache).date === 'string' && Array.isArray((value as AdviceCache).items)) {
+      return value as AdviceCache
+    }
+    return null
+  }
+  catch {
+    return null
+  }
 }
 
-export const encryptedPersistStorage = {
-  getItem(key: string): string | null {
-    return getEncryptedStorage<string>(key, { namespace: 'pinia' })
-  },
-  setItem(key: string, value: string): void {
-    setEncryptedStorage(key, value, { namespace: 'pinia' })
-  },
-  removeItem(key: string): void {
-    removeEncryptedStorage(key, { namespace: 'pinia' })
-  },
+export function setStoredAdvice(cache: AdviceCache | null): void {
+  try {
+    if (cache) {
+      uni.setStorageSync(ADVICE_KEY, cache)
+    }
+    else {
+      uni.removeStorageSync(ADVICE_KEY)
+    }
+  }
+  catch {
+    // 存储失败不影响内存态
+  }
+}
+
+/** 退出登录 / 401 时清掉三项本地存储（含当日建议缓存，避免切换账号串数据）。 */
+export function clearAuthStorage(): void {
+  try {
+    uni.removeStorageSync(TOKEN_KEY)
+    uni.removeStorageSync(USER_KEY)
+    uni.removeStorageSync(ADVICE_KEY)
+  }
+  catch {
+    // ignore
+  }
 }

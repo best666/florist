@@ -1,72 +1,35 @@
-import type { Maybe, Nil, Nullable } from '@/interfaces'
+import { TEXT } from '@/constants/ui-text'
 
-const IMAGE_EXTENSION_REGEXP = /\.(png|jpe?g|gif|webp|bmp|heic|svg)$/i
-const IMAGE_BASE64_REGEXP = /^data:image\/(png|jpe?g|gif|webp|bmp|svg\+xml);base64,/i
-const IMAGE_URL_REGEXP = /^(https?:\/\/|blob:|data:image\/|wxfile:\/\/|file:\/\/|\/|\.\/|\.\.\/)/i
-const ILLEGAL_CHARACTER_REGEXP = /[<>\\{}\[\]^`|]/
-
-export function isNil(value: unknown): value is Nil {
-  return value === null || value === undefined
-}
-
-export function isNonEmptyString(value: unknown): value is string {
-  return typeof value === 'string' && value.trim().length > 0
-}
-
-export function isBlankString(value: Maybe<string>): boolean {
-  return typeof value !== 'string' || value.trim().length === 0
-}
-
-export function toSafeString(value: Maybe<string>, fallback = ''): string {
-  return typeof value === 'string' ? value : fallback
-}
-
-export function isEmptyValue(value: unknown): boolean {
-  if (isNil(value)) {
-    return true
+/** 必填昵称：1–20 字。 */
+export function validateRequiredNickname(value: string): string | null {
+  const trimmed = value.trim()
+  if (trimmed.length === 0) {
+    return TEXT.addFlower.nicknameRequired
   }
 
-  if (typeof value === 'string') {
-    return value.trim().length === 0
+  if (trimmed.length > 20) {
+    return TEXT.addFlower.nicknameMax
   }
 
-  if (Array.isArray(value)) {
-    return value.length === 0
-  }
-
-  if (value instanceof Map || value instanceof Set) {
-    return value.size === 0
-  }
-
-  if (typeof value === 'object') {
-    return Object.keys(value as Record<string, unknown>).length === 0
-  }
-
-  return false
+  return null
 }
 
-export function isValidImageExtension(value: string): boolean {
-  return IMAGE_EXTENSION_REGEXP.test(value)
+/** 可选昵称：0–20 字（我的页修改昵称允许清空）。 */
+export function validateOptionalNickname(value: string): string | null {
+  return value.trim().length > 20 ? TEXT.mine.nicknameMax : null
 }
 
-export function isValidImageBase64(value: string): boolean {
-  return IMAGE_BASE64_REGEXP.test(value)
+/** 品种名：0–40 字。 */
+export function validateFlowerName(value: string): string | null {
+  return value.trim().length > 40 ? TEXT.addFlower.nameMax : null
 }
 
-export function isValidImageSource(value: Maybe<string>): value is string {
-  if (!isNonEmptyString(value)) {
-    return false
-  }
-
-  return IMAGE_URL_REGEXP.test(value) || isValidImageExtension(value)
+/** 备注：0–200 字。 */
+export function validateNote(value: string): string | null {
+  return value.trim().length > 200 ? TEXT.addFlower.noteMax : null
 }
 
-export function containsIllegalCharacters(value: Maybe<string>): boolean {
-  return typeof value === 'string' && ILLEGAL_CHARACTER_REGEXP.test(value)
-}
-
-export function ensureNullable<TValue>(
-  value: Maybe<TValue>,
-): Nullable<TValue> {
-  return value ?? null
+/** 城市名：0–20 字（空串表示清空城市）。 */
+export function validateCityName(value: string): string | null {
+  return value.trim().length > 20 ? TEXT.mine.cityMax : null
 }

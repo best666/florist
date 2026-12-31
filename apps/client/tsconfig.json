@@ -31,7 +31,6 @@
   },
   "include": [
     "package.json",
-    "env.config.ts",
     "src/**/*.ts",
     "src/**/*.d.ts",
     "src/**/*.tsx",

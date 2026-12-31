@@ -1,42 +1,25 @@
-import type { IRecord, RecordActionType } from '@florist/contracts'
-import { http } from '@/utils/request'
-import type { LocalRecord, RecordFormValues, RecordUndoLog } from '@/interfaces'
+import type { ICareRecord, RecordActionType } from '@florist/contracts'
+import { apiDelete, apiGet, apiPost, type RequestOptions } from '@/utils/request'
 
-export interface RecordCenterResponse {
-  records: LocalRecord[]
-  undoLogs: RecordUndoLog[]
+export interface CreateRecordPayload {
+  actionType: RecordActionType
+  note?: string
+  imageUrl?: string
+  createdAt?: string
 }
 
-export interface UndoRecordResponse {
-  succeeded: boolean
-  center: RecordCenterResponse
+export function listRecordsApi(flowerId: string, limit = 50, options?: RequestOptions): Promise<{ items: ICareRecord[] }> {
+  return apiGet<{ items: ICareRecord[] }>(
+    `/flowers/${encodeURIComponent(flowerId)}/records`,
+    { limit },
+    options,
+  )
 }
 
-export function fetchRecordCenter(): Promise<RecordCenterResponse> {
-  return http.get<RecordCenterResponse>('/records', undefined, {
-    showLoading: false,
-    skipErrorToast: true,
-  })
+export function createRecordApi(flowerId: string, payload: CreateRecordPayload, options?: RequestOptions): Promise<{ record: ICareRecord }> {
+  return apiPost<{ record: ICareRecord }>(`/flowers/${encodeURIComponent(flowerId)}/records`, payload, options)
 }
 
-export function createRecord(payload: RecordFormValues): Promise<IRecord> {
-  return http.post<IRecord, RecordFormValues>('/records', payload, {
-    loadingText: '正在记录打卡',
-    skipErrorToast: true,
-  })
-}
-
-export function undoRecord(recordId: string): Promise<UndoRecordResponse> {
-  return http.post<UndoRecordResponse>(`/records/${recordId}/undo`, undefined, {
-    loadingText: '正在撤回记录',
-    skipErrorToast: true,
-  })
-}
-
-/** 批量同步本地记录到服务器（登录后首次同步） */
-export function syncRecordsBatch(items: ReadonlyArray<LocalRecord>): Promise<RecordCenterResponse> {
-  return http.post<RecordCenterResponse>('/records/sync/batch', { items }, {
-    showLoading: false,
-    skipErrorToast: true,
-  })
+export function deleteRecordApi(recordId: string, options?: RequestOptions): Promise<{ deleted: true }> {
+  return apiDelete<{ deleted: true }>(`/records/${encodeURIComponent(recordId)}`, options)
 }

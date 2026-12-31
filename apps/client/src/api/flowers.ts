@@ -1,66 +1,51 @@
-import type { IFlower } from '@florist/contracts'
-import { http } from '@/utils/request'
-import type { FlowerFormValues, LocalFlower } from '@/interfaces'
+import type {
+  FlowerCareDifficulty,
+  FlowerCategory,
+  FlowerPlacement,
+  IFlower,
+  PlantStatus,
+} from '@florist/contracts'
+import { apiDelete, apiGet, apiPatch, apiPost, type RequestOptions } from '@/utils/request'
 
-export interface FlowerCenterResponse {
-  flowers: LocalFlower[]
-  recycleBin: LocalFlower[]
+export interface CreateFlowerPayload {
+  nickname: string
+  name?: string | null
+  category?: FlowerCategory | null
+  placement?: FlowerPlacement | null
+  careDifficulty?: FlowerCareDifficulty | null
+  purchasedAt?: string
+  note?: string | null
+  coverUrl?: string | null
 }
 
-export function fetchFlowerCenter(): Promise<FlowerCenterResponse> {
-  return http.get<FlowerCenterResponse>('/flowers', undefined, {
-    showLoading: false,
-    skipErrorToast: true,
-  })
+export interface UpdateFlowerPayload {
+  nickname?: string
+  name?: string | null
+  category?: FlowerCategory | null
+  placement?: FlowerPlacement | null
+  careDifficulty?: FlowerCareDifficulty | null
+  careStatus?: PlantStatus
+  purchasedAt?: string
+  note?: string | null
+  coverUrl?: string | null
 }
 
-function buildFlowerServerPayload(payload: FlowerFormValues): FlowerFormValues {
-  return {
-    name: payload.name,
-    nickname: payload.nickname,
-    category: payload.category,
-    placement: payload.placement,
-    careDifficulty: payload.careDifficulty,
-    careStatus: payload.careStatus,
-    coverImageId: payload.coverImageId,
-    note: payload.note,
-    images: payload.images,
-    lastWateredAt: payload.lastWateredAt,
-    lastFertilizedAt: payload.lastFertilizedAt,
-    customCategoryId: payload.customCategoryId,
-    customPlacementId: payload.customPlacementId,
-    customCareDifficultyId: payload.customCareDifficultyId,
-    customCareStatusId: payload.customCareStatusId,
-  }
+export function listFlowersApi(options?: RequestOptions): Promise<{ items: IFlower[] }> {
+  return apiGet<{ items: IFlower[] }>('/flowers', undefined, options)
 }
 
-export function createFlower(payload: FlowerFormValues): Promise<LocalFlower> {
-  return http.post<LocalFlower, FlowerFormValues>('/flowers', buildFlowerServerPayload(payload), {
-    loadingText: '正在创建植株',
-    skipErrorToast: true,
-  })
+export function createFlowerApi(payload: CreateFlowerPayload, options?: RequestOptions): Promise<{ flower: IFlower }> {
+  return apiPost<{ flower: IFlower }>('/flowers', payload, options)
 }
 
-export function updateFlower(flowerId: string, payload: FlowerFormValues): Promise<LocalFlower> {
-  return http.put<LocalFlower, FlowerFormValues>(`/flowers/${flowerId}`, buildFlowerServerPayload(payload), {
-    loadingText: '正在更新植株',
-    skipErrorToast: true,
-  })
+export function getFlowerApi(id: string, options?: RequestOptions): Promise<{ flower: IFlower }> {
+  return apiGet<{ flower: IFlower }>(`/flowers/${encodeURIComponent(id)}`, undefined, options)
 }
 
-export function recycleFlower(flowerId: string): Promise<IFlower> {
-  return http.post<IFlower>(`/flowers/${flowerId}/recycle`, undefined, {
-    loadingText: '正在移入回收站',
-    skipErrorToast: true,
-  })
+export function updateFlowerApi(id: string, payload: UpdateFlowerPayload, options?: RequestOptions): Promise<{ flower: IFlower }> {
+  return apiPatch<{ flower: IFlower }>(`/flowers/${encodeURIComponent(id)}`, payload, options)
 }
 
-/** 批量同步本地植株到服务器（登录后首次同步） */
-export function syncFlowersBatch(items: ReadonlyArray<LocalFlower>): Promise<FlowerCenterResponse> {
-  // 剔除仅本地使用的字段，避免服务端校验报错或字段冲突
-  const cleanItems = items.map(({ emoji: _, isDeleted: _d, deletedAt: _da, pendingPurgeAt: _pp, ...rest }) => rest)
-  return http.post<FlowerCenterResponse>('/flowers/sync/batch', { items: cleanItems }, {
-    showLoading: false,
-    skipErrorToast: true,
-  })
+export function deleteFlowerApi(id: string, options?: RequestOptions): Promise<{ deleted: true }> {
+  return apiDelete<{ deleted: true }>(`/flowers/${encodeURIComponent(id)}`, options)
 }
