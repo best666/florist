@@ -152,5 +152,5 @@ volumes:
 
 networks:
   florist-public:
+  # 不能设 internal: true：server 要调微信接口、ai-agent 要调 LLM 接口，容器需要出网
   florist-internal:
-    internal: true
