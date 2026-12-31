@@ -63,4 +63,3 @@ triggers:
 - 不改动独有业务逻辑
 - 不做"顺手重构"
 - 每批改完立刻 typecheck
-- 处理中发现 ≥3 处重复逻辑 → [[component-library]]

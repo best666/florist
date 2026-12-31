@@ -208,7 +208,8 @@ Skills are stored in `.claude/skills/`. Invoke with `/skill-name` or by mentioni
 | [debug](.claude/skills/debug.md) | 调试, debug, 最小修改, commit | 定位根因 → 最小修改 → diff + 验证 + git 提交 |
 | [batch-fix](.claude/skills/batch-fix.md) | 批量修复, 并行处理 | ≥3 文件先确认范围 → 流水线执行 → 汇总报告 |
 | [code-verify](.claude/skills/code-verify.md) | 校验, 类型检查 | 修改后自动 typecheck，遇错即停，过滤已有报错 |
-| [component-library](.claude/skills/component-library.md) | 组件库, 抽取组件 | ≥3 处重复逻辑时建议抽取，输出源码 + 示例 + 文档 |
-| [shortcut-commands](.claude/skills/shortcut-commands.md) | 快捷指令, alias | 高频操作累计 ≥3 次后建议生成别名 |
 | [ask-dont-guess](.claude/skills/ask-dont-guess.md) | 需要信息, ask first | 缺信息主动问，需决策列选项，禁止猜测 |
 | [check-sensitive](.claude/skills/check-sensitive.md) | 提交, commit, 敏感信息, 检查泄露 | 每次提交前检查 API Key、密码、Token 等敏感信息 |
+| [frontend-design](.claude/skills/frontend-design/SKILL.md) | 前端设计, 设计方向, redesign | Anthropic 官方设计准则：先定美学方向再写代码，避开模板化/AI 味视觉默认值 |
+| [web-design-guidelines](.claude/skills/web-design-guidelines/SKILL.md) | 审查 UI, 无障碍, 设计审查 | Vercel Web Interface Guidelines：按 100+ 条规则审查 UI 代码 |
+| [humanizer-zh](.claude/skills/humanizer-zh/SKILL.md) | 润色, 去 AI 味, 文案 | 去除中文文本中的空话与模板化表达，保留事实与作者声音 |
