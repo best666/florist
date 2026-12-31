@@ -95,6 +95,8 @@ export class WechatService {
           page: 'pages/auth/scan',
           width: 280,
           env_version: this.appEnv.wechatMiniprogramEnvVersion,
+          // 小程序还没发布正式版时，微信按已发布版本校验页面会报 41030；页面路径固定，跳过校验
+          check_path: false,
         }),
         signal: AbortSignal.timeout(WECHAT_REQUEST_TIMEOUT_MS),
       });
