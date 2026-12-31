@@ -62,6 +62,7 @@ fi
 # ── 2. NestJS 后端 ─────────────────────────────────────
 echo "━━━ 2/4 后端 (port 3000) ━━━"
 cd "$ROOT/apps/server"
+pnpm --filter @florist/server prisma:generate >/dev/null 2>&1 || true
 npx nest start &
 PIDS+=($!)
 sleep 5
@@ -70,11 +71,7 @@ echo "  ✅ 后端已启动: http://localhost:3000/api"
 # ── 3. AI Agent ────────────────────────────────────────
 echo "━━━ 3/4 AI Agent (port 8000) ━━━"
 cd "$ROOT/services/ai-agent"
-if [ "$NODE_ENV" = "test" ]; then
-  MYSQL_DATABASE=florist_test python3 -m app.main &
-else
-  python3 -m app.main &
-fi
+python3 -m uvicorn app.main:app --host 0.0.0.0 --port 8000 &
 PIDS+=($!)
 sleep 3
 echo "  ✅ AI Agent 已启动: http://localhost:8000"
@@ -82,9 +79,7 @@ echo "  ✅ AI Agent 已启动: http://localhost:8000"
 # ── 4. 前端 ────────────────────────────────────────────
 echo "━━━ 4/4 前端 (H5) ━━━"
 cd "$ROOT"
-if [ "$NODE_ENV" = "test" ]; then
-  pnpm run dev:test &
-elif [ "$NODE_ENV" = "production" ]; then
+if [ "$NODE_ENV" = "production" ]; then
   pnpm run build:prod &
 else
   pnpm run dev:h5 &
