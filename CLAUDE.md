@@ -10,7 +10,7 @@ Scope is intentionally small:
 1. 微信登录：小程序微信登录；H5 小程序码扫码登录（同一 openid、同一账号）。
 2. 绿植管理：列表、详情、添加、编辑（含昵称）、删除（软删除）。
 3. 养护记录：动作 + 备注 + 可选图片，单条可删。
-4. AI：拍照识别品种后添加；每盆每天基于自身养护数据与天气生成养护建议；知识库供建议与识别归一使用。
+4. AI：每盆每天基于自身养护数据与天气生成养护建议；知识库供建议与识别归一使用。拍照识别暂未接入：添加绿植弹层不提供入口，直接手动填写。
 
 不在范围内：会员、社区、管理后台、备份恢复、提醒推送、主题切换、离线批量同步、回收站、撤回、病虫害诊断、AI 对话、分享海报、定位。
 
@@ -109,7 +109,7 @@ docs/redesign-plan.md Full v2 specification
 ### Client（UniApp）
 
 - 页面（6 个目录）：`pages/garden/index`（花园，首页 tab）、`pages/flower/index`（植物详情）、`pages/mine/index`（我的，tab）、`pages/auth/scan`（小程序扫码确认）、`pages/privacy/index`、`pages/terms/index`。底部 tabBar：花园 / 我的。
-- 弹层（同一时刻只开一个）：`AddFlowerSheet`（添加/编辑绿植，必填只有昵称，其余收在「更多信息」）、`IdentifySheet`（拍照识别）、`RecordSheet`（记一笔）、`ConfirmSheet`。
+- 弹层（同一时刻只开一个）：`AddFlowerSheet`（添加/编辑绿植，必填只有昵称，其余收在「更多信息」）、`IdentifySheet`（拍照识别，暂未挂载入口）、`RecordSheet`（记一笔）、`ConfirmSheet`。
 - Store（3 个）：`auth`（token/user、401 处理）、`flowers`（列表、CRUD、当日建议缓存 items 按 flowerId 合并、key 为服务端 date）、`records`（按植株缓存记录）。
 - 存储（明文 `uni.setStorageSync`）：`auth_token`、`user`、`daily_advice`；退出登录/401 三者全清。
 - 请求封装：`src/utils/request.ts`（注入 Authorization、401 清存储回登录引导并提示、错误 toast）；上传：`src/utils/upload.ts`（H5 file input + canvas 压缩，小程序 chooseMedia + compressImage；≤5MB，长边 ≤1024）。

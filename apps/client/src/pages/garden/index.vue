@@ -7,15 +7,13 @@ import { getH5ScanStatusApi, startH5ScanApi } from '@/api/auth'
 import AppIcon from '@/components/AppIcon.vue'
 import PlantCover from '@/components/PlantCover.vue'
 import AddFlowerSheet from '@/components/sheets/AddFlowerSheet.vue'
-import IdentifySheet from '@/components/sheets/IdentifySheet.vue'
 import { PLANT_STATUS_LABELS, TEXT } from '@/constants/ui-text'
 import { useAuthStore, useFlowersStore } from '@/store'
 import { resolveMediaUrl } from '@/utils/env'
-import type { FlowerFormDraft } from '@/utils/flower-form'
 import { errorMessage, showToast } from '@/utils/request'
 import { formatWateredText, getGreeting, summarizeToday } from '@/utils/time'
 
-type ActiveSheet = 'add' | 'identify' | null
+type ActiveSheet = 'add' | null
 type QrState = 'idle' | 'loading' | 'ready' | 'failed' | 'expired'
 
 const authStore = useAuthStore()
@@ -34,8 +32,6 @@ const scene = ref('')
 let pollTimer: ReturnType<typeof setInterval> | null = null
 
 const activeSheet = ref<ActiveSheet>(null)
-const addDraft = ref<FlowerFormDraft | null>(null)
-const addPrefill = ref<{ name?: string, coverUrl?: string } | null>(null)
 
 const greetingText = computed(() => {
   const base = getGreeting()
@@ -250,41 +246,17 @@ function goFlower(flowerId: string): void {
 }
 
 function openAdd(): void {
-  addDraft.value = null
-  addPrefill.value = null
   activeSheet.value = 'add'
 }
 
 function closeSheets(): void {
   activeSheet.value = null
-  addDraft.value = null
-  addPrefill.value = null
 }
 
 function onAddVisible(value: boolean): void {
   if (!value) {
     closeSheets()
   }
-}
-
-function onIdentifyVisible(value: boolean): void {
-  if (!value) {
-    closeSheets()
-  }
-}
-
-function onSwitchIdentify(draft: FlowerFormDraft): void {
-  addDraft.value = draft
-  activeSheet.value = 'identify'
-}
-
-function onIdentifyManual(): void {
-  activeSheet.value = 'add'
-}
-
-function onIdentifyUse(payload: { speciesName: string, coverUrl: string }): void {
-  addPrefill.value = { name: payload.speciesName, coverUrl: payload.coverUrl }
-  activeSheet.value = 'add'
 }
 
 function onAddSuccess(): void {
@@ -485,17 +457,8 @@ watch(isAuthenticated, (value) => {
     <AddFlowerSheet
       :visible="activeSheet === 'add'"
       mode="create"
-      :draft="addDraft"
-      :prefill="addPrefill"
       @update:visible="onAddVisible"
-      @switch-identify="onSwitchIdentify"
       @success="onAddSuccess"
-    />
-    <IdentifySheet
-      :visible="activeSheet === 'identify'"
-      @update:visible="onIdentifyVisible"
-      @use="onIdentifyUse"
-      @manual="onIdentifyManual"
     />
   </view>
 </template>

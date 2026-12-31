@@ -44,18 +44,13 @@ const props = withDefaults(defineProps<{
   visible: boolean
   mode?: 'create' | 'edit'
   flower?: IFlower | null
-  draft?: FlowerFormDraft | null
-  prefill?: { name?: string, coverUrl?: string } | null
 }>(), {
   mode: 'create',
   flower: null,
-  draft: null,
-  prefill: null,
 })
 
 const emit = defineEmits<{
   (e: 'update:visible', value: boolean): void
-  (e: 'switch-identify', draft: FlowerFormDraft): void
   (e: 'success', flower: IFlower): void
 }>()
 
@@ -79,21 +74,9 @@ function readInputValue(event: unknown): string {
 }
 
 function initForm(): void {
-  let next: FlowerFormDraft
-  if (props.mode === 'edit' && props.flower) {
-    next = draftFromFlower(props.flower)
-  }
-  else {
-    next = props.draft ? { ...props.draft } : createEmptyDraft()
-  }
-  if (props.mode === 'create' && props.prefill) {
-    if (props.prefill.name) {
-      next.name = props.prefill.name
-    }
-    if (props.prefill.coverUrl) {
-      next.coverUrl = props.prefill.coverUrl
-    }
-  }
+  const next: FlowerFormDraft = props.mode === 'edit' && props.flower
+    ? draftFromFlower(props.flower)
+    : createEmptyDraft()
   Object.assign(form, next)
   coverPreview.value = form.coverUrl ? resolveMediaUrl(form.coverUrl) : ''
 }
@@ -146,10 +129,6 @@ function toggleDifficulty(value: FlowerCareDifficulty): void {
 
 function setStatus(value: PlantStatus): void {
   form.careStatus = value
-}
-
-function switchToIdentify(): void {
-  emit('switch-identify', { ...form })
 }
 
 async function pickCover(): Promise<void> {
@@ -217,19 +196,6 @@ async function submit(): Promise<void> {
     @update:visible="emit('update:visible', $event)"
   >
     <view class="flex flex-col gap-4 pt-1">
-      <!-- 顶部二选一（仅添加模式） -->
-      <view v-if="mode === 'create'" class="flex rounded-control border border-divider p-1">
-        <button
-          class="h-40px flex-1 rounded-control text-15 font-medium text-text"
-          @click="switchToIdentify"
-        >
-          {{ TEXT.addFlower.tabIdentify }}
-        </button>
-        <button class="h-40px flex-1 rounded-control bg-primary-soft text-15 font-medium text-primary">
-          {{ TEXT.addFlower.tabManual }}
-        </button>
-      </view>
-
       <!-- 昵称（必填） -->
       <view>
         <text class="field-label">{{ TEXT.addFlower.labelNickname }}</text>

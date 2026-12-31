@@ -71,7 +71,7 @@
 | `pages/mine` | 我的：昵称、城市、协议、退出 |
 | `pages/auth/scan` | 小程序扫码确认页 |
 | `pages/privacy` / `pages/terms` | 静态协议页 |
-| `components/sheets` | AddFlowerSheet / IdentifySheet / RecordSheet（同一时刻只开一个） |
+| `components/sheets` | AddFlowerSheet / RecordSheet / ConfirmSheet（同一时刻只开一个）；IdentifySheet 暂未挂载入口 |
 | `store` | auth / flowers / records 三个 Pinia store |
 | `api` | auth / users / flowers / records / ai 请求封装 |
 | `utils` | request（鉴权与 401 处理）、upload（压缩上传）、storage（明文本地存储）、time（纯函数）、validate、flower-form、icons |

@@ -13,7 +13,7 @@ src/
 │   ├── auth/scan.vue      小程序扫码确认页
 │   ├── privacy/           隐私协议
 │   └── terms/             用户协议
-├── components/            通用组件（Sheet / ConfirmSheet / PageHeader / PlantCover / AppIcon）与 sheets/（AddFlowerSheet / IdentifySheet / RecordSheet）
+├── components/            通用组件（Sheet / ConfirmSheet / PageHeader / PlantCover / AppIcon）与 sheets/（AddFlowerSheet / RecordSheet；IdentifySheet 暂未挂载）
 ├── store/                 Pinia：auth / flowers / records
 ├── api/                   接口封装
 ├── utils/                 request / upload / storage / time / validate / flower-form / icons

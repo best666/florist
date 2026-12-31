@@ -530,3 +530,4 @@ client（`apps/client/.env`）：`VITE_APP_TITLE`、`VITE_SERVER_BASEURL` 两项
 - **协议主体**：隐私协议与用户协议正文写开发者「best」、联系邮箱 `754393889@qq.com`。
 - **扫码登录 scene 存储**：放 `auth` 模块进程内 Map，不新建表；扫码确认页 `pages/auth/scan` 通过 query 参数 `scene` 进入（`onLoad` 读 `options.scene`）。
 - **AI agent 资源**：`deploy/docker-compose.prod.yml` 的 ai-agent `mem_limit` 调到 512M（chromadb 常驻内存）。
+- **拍照识别入口**：拍照识别当前不接入。前端不提供入口，添加绿植弹层直接手动填写（无顶部二选一、无识别回填）；`IdentifySheet` 组件、`POST /ai/identify-plant`、agent `POST /identify`、契约类型与相关 env 保留，接入时恢复添加弹层顶部二选一与回填。

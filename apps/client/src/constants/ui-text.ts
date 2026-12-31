@@ -153,8 +153,6 @@ export const TEXT = {
   addFlower: {
     titleCreate: '添加绿植',
     titleEdit: '编辑绿植',
-    tabIdentify: '拍照识别',
-    tabManual: '手动填写',
     labelNickname: '昵称',
     labelCover: '封面图',
     labelName: '品种名',
