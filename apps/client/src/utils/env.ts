@@ -3,8 +3,16 @@ export function getAppTitle(): string {
   return title.length > 0 ? title : '植愈日记'
 }
 
+/** 小程序环境不能请求相对路径，生产构建统一走线上域名（需在微信后台配置 request/uploadFile/downloadFile 合法域名）。 */
+const MP_SERVER_ORIGIN = 'https://florist.subest.top'
+
 export function getApiBaseUrl(): string {
-  const base = (import.meta.env.VITE_SERVER_BASEURL ?? '').trim() || '/api'
+  let base = (import.meta.env.VITE_SERVER_BASEURL ?? '').trim() || '/api'
+  // #ifdef MP-WEIXIN
+  if (base.startsWith('/')) {
+    base = `${MP_SERVER_ORIGIN}${base}`
+  }
+  // #endif
   return base.replace(/\/$/, '')
 }
 
