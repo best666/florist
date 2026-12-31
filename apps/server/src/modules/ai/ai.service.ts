@@ -365,11 +365,14 @@ export class AiService {
     }
 
     const run = task();
-    const tracked: Promise<unknown> = run.finally(() => {
-      if (this.userLocks.get(userId) === tracked) {
-        this.userLocks.delete(userId);
-      }
-    });
+    const tracked: Promise<unknown> = run
+      .finally(() => {
+        if (this.userLocks.get(userId) === tracked) {
+          this.userLocks.delete(userId);
+        }
+      })
+      // 锁只关心何时结束；task 的失败由调用方 await run 处理，这里吞掉以免未处理的 rejection 让进程退出
+      .catch(() => undefined);
     this.userLocks.set(userId, tracked);
 
     return run;
