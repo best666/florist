@@ -1,22 +1,24 @@
-import type { IImageAsset, IsoDateTimeString } from './common'
 import type { RecordActionType } from '../enums'
+import type { IImageAsset, IsoDateTimeString } from './common'
 
 /**
- * 养护记录实体，对应前后端记录流和时间轴展示。
+ * 养护记录实体，对应 GET/POST /flowers/:id/records 返回的 record。
  */
-export interface IRecord {
-  /** 记录唯一标识。 */
+export interface ICareRecord {
+  /** 记录唯一标识，格式 rec-{timestamp}-{random8}。 */
   readonly id: string
-  /** 关联植株 id。 */
+  /** 所属用户。 */
+  readonly userId: string
+  /** 关联植株。 */
   readonly flowerId: string
-  /** 养护操作类型。 */
+  /** 养护动作类型。 */
   readonly actionType: RecordActionType
-  /** 备注内容。 */
-  readonly note?: string
-  /** 记录附带图片。 */
+  /** 备注，0–200 字。 */
+  readonly note: string | null
+  /** 记录图片，最多 1 张。 */
   readonly images: ReadonlyArray<IImageAsset>
-  /** 冷却时间，单位分钟。 */
+  /** 冷却时间，单位分钟；恒为 0，不参与逻辑。 */
   readonly cooldownMinutes: number
-  /** 记录创建时间。 */
+  /** 记录时间。 */
   readonly createdAt: IsoDateTimeString
 }

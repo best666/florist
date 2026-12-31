@@ -1,19 +1,11 @@
-import type { IsoDateTimeString } from './common'
 import type { IUser } from './user'
-import type { UserLoginType } from '../enums'
 
 /**
- * 登录成功后返回的用户会话结构。
+ * 登录成功返回的会话：POST /auth/login/wechat 响应与 H5 扫码确认后的轮询结果。
  */
-export interface IUserAuthSession {
+export interface AuthSession {
+  /** Bearer token，客户端以 Authorization: Bearer <token> 携带，有效期 30 天。 */
+  readonly token: string
   /** 当前登录用户。 */
   readonly user: IUser
-  /** 本次登录来源。 */
-  readonly loginType: UserLoginType
-  /** 当前会话使用的用户标识，前端后续请求可放入 x-user-id。 */
-  readonly sessionUserId: string
-  /** 是否首次创建。 */
-  readonly isNewUser: boolean
-  /** 登录时间。 */
-  readonly loggedInAt: IsoDateTimeString
 }

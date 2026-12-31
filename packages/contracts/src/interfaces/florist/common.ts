@@ -1,23 +1,14 @@
 /**
- * 后端接口与前端缓存统一使用 ISO 时间字符串。
+ * 接口与缓存统一使用 ISO 时间字符串。
  */
 export type IsoDateTimeString = string
 
 /**
- * 金额统一使用分，避免浮点误差。
- */
-export type PriceInCents = number
-
-/**
- * 图片资源统一结构，便于前后端复用。
+ * 图片资源，对应记录图片接口返回的键名。
  */
 export interface IImageAsset {
-  /** 图片唯一标识。 */
-  readonly id: string
-  /** 原始资源地址，可为本地地址或远程 URL。 */
+  /** 原图地址。 */
   readonly url: string
-  /** 压缩后资源地址，非所有场景必有。 */
-  readonly compressedUrl?: string
-  /** 图片上传或拍摄时间。 */
-  readonly createdAt: IsoDateTimeString
+  /** 压缩后地址，无压缩图为 null。 */
+  readonly compressedUrl: string | null
 }
