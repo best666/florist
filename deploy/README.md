@@ -1,6 +1,6 @@
 # 生产部署
 
-Florist 采用 Docker Compose 单机四容器部署，所有镜像托管在 GitHub Container Registry (GHCR)。
+Florist（植愈日记）采用 Docker Compose 单机四容器部署，所有镜像托管在 GitHub Container Registry (GHCR)。
 
 ## 架构
 
@@ -15,11 +15,14 @@ Florist 采用 Docker Compose 单机四容器部署，所有镜像托管在 GitH
 Browser → 宿主机 Nginx (80/443, SSL) → Client 容器 (8080:80)
                                           ├── /         静态文件
                                           ├── /api/*    → Server:3000
-                                          ├── /uploads/* → Server:3000
-                                          └── /admin/*  → Server:3000
+                                          └── /uploads/* → Server:3000
                     Server:3000 → MySQL:3306
                     Server:3000 → AI Agent:8000
 ```
+
+- Server 单实例部署：限流计数与扫码登录 scene 放进程内状态。
+- AI Agent 为无状态服务：不连接数据库，知识库位于 `services/ai-agent/data/knowledge/plants.jsonl`，Chroma 向量目录挂载在 `agent-data` 卷（`mem_limit: 512M`）。
+- 上传图片持久化在 `server-uploads` 卷（容器内 `/workspace/apps/server/var/uploads`）。
 
 ## 文件说明
 
@@ -29,7 +32,6 @@ Browser → 宿主机 Nginx (80/443, SSL) → Client 容器 (8080:80)
 | `redeploy.sh` | 一键部署脚本（pull + up + health check） |
 | `.env.example` | 环境变量模板 |
 | `.env` | 实际环境变量（git 忽略，不可提交） |
-| `default.conf` | Nginx 配置（客户端容器使用，可选） |
 
 ## 部署流程
 
@@ -37,14 +39,20 @@ Browser → 宿主机 Nginx (80/443, SSL) → Client 容器 (8080:80)
 
 ```bash
 cp .env.example .env
-# 编辑 .env，填写所有 `replace-with-*` 占位符
+# 编辑 .env，填写所有 replace-with-* 占位符
 ```
 
-关键变量：
-- `SERVER_IMAGE` / `CLIENT_IMAGE`: GHCR 镜像路径（需替换 GitHub 用户名）
-- `MYSQL_IMAGE`: 国内服务器使用 `ghcr.io/xxx/mysql:8.4`
-- `CLIENT_HTTP_PORT`: 客户端容器暴露端口（如 `8080`，避免与宿主机 80 冲突）
-- `CORS_ORIGIN` / `PUBLIC_BASE_URL`: 替换为实际域名
+关键变量（名称以 `docs/redesign-plan.md` 4.8 / 4.6 为准）：
+
+- `SERVER_IMAGE` / `CLIENT_IMAGE`：GHCR 镜像路径（需替换 GitHub 用户名）
+- `MYSQL_IMAGE`：国内服务器使用 GHCR 镜像
+- `CLIENT_HTTP_PORT`：客户端容器暴露端口（如 `8080`，避免与宿主机 80 冲突）
+- `CORS_ORIGIN`：H5 实际域名，逗号分隔
+- `SESSION_SECRET`：≥32 位随机串（会话 token 签名盐）
+- `WECHAT_MINI_PROGRAM_APP_ID / WECHAT_MINI_PROGRAM_APP_SECRET`：小程序登录与 H5 扫码登录
+- `WECHAT_MINIPROGRAM_ENV_VERSION`：小程序码版本（`release` 默认，联调 `trial`）
+- `AI_AGENT_API_KEY`：server 与 agent 共用的 `x-api-key`
+- agent：`LLM_*`、`VISION_*`、`BAIDU_PLANT_*`、`DASHSCOPE_API_KEY`、`PLANT_ID_API_KEY`、`EMBEDDING_*`
 
 ### 2. 登录 GHCR
 
@@ -63,9 +71,9 @@ IMAGE_TAG=latest sh redeploy.sh
 脚本流程：
 1. 校验配置完整性
 2. 拉取最新镜像
-3. 启动/更新容器
-4. 健康检查（Server / AI Agent / Client）
-5. 成功后清理 7 天前的旧镜像
+3. 启动/更新容器（Server 启动时执行 `prisma migrate deploy`）
+4. 健康检查（Server `/api/health`、AI Agent `/health`、Client `/`）
+5. 成功后清理悬空旧镜像
 
 ### 4. 配置宿主机 Nginx
 
@@ -108,9 +116,10 @@ GitHub Actions 在 push 到 main 分支时自动：
 部署后自动验证：
 
 ```bash
-curl http://127.0.0.1:3000/api/health     # Server
-curl http://127.0.0.1:8000/health          # AI Agent
-curl http://127.0.0.1:8080/                # Client
+# 容器内
+docker compose exec server node -e "fetch('http://127.0.0.1:3000/api/health').then(r => process.exit(r.ok ? 0 : 1))"
+docker compose exec ai-agent python -c "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"
+curl http://127.0.0.1:8080/
 ```
 
 ## 常见问题

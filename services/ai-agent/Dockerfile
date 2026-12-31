@@ -2,18 +2,19 @@ FROM python:3.11-slim
 
 WORKDIR /app
 
-# Install Python dependencies (production only, no dev packages)
+ENV PYTHONUNBUFFERED=1
+
 # Layer 1: copy requirements first for better Docker caching
 COPY requirements.txt .
 RUN --mount=type=cache,target=/root/.cache/pip \
     pip install --retries 5 --timeout 120 -r requirements.txt
 
-# Copy application code
+# Copy application code and knowledge data
 COPY app/ ./app/
 COPY data/ ./data/
 
 # Create data directory and non-root user
-RUN mkdir -p /app/data && \
+RUN mkdir -p /app/data/chroma && \
     useradd --create-home --shell /bin/bash florist && \
     chown -R florist:florist /app
 USER florist

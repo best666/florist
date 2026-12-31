@@ -45,31 +45,31 @@ services:
     restart: unless-stopped
     stop_grace_period: 45s
     logging: *default-logging
-    mem_limit: 256M
+    mem_limit: 512M
     networks:
       - florist-internal
-    depends_on:
-      mysql:
-        condition: service_healthy
     environment:
-      - OPENAI_API_KEY=${AI_PROXY_API_KEY}
-      - OPENAI_BASE_URL=${AI_PROXY_BASE_URL}
-      - MYSQL_HOST=mysql
-      - MYSQL_PORT=3306
-      - MYSQL_USER=${MYSQL_USER}
-      - MYSQL_PASSWORD=${MYSQL_PASSWORD}
-      - MYSQL_DATABASE=${MYSQL_DATABASE}
-      - SQLITE_PATH=/app/data/florist_agent.db
-      - CHROMA_PERSIST_DIR=/app/data/chroma
+      - LLM_BASE_URL=${LLM_BASE_URL}
+      - LLM_API_KEY=${LLM_API_KEY}
+      - LLM_MODEL=${LLM_MODEL}
+      - VISION_PROVIDER=${VISION_PROVIDER}
+      - VISION_FALLBACK_ORDER=${VISION_FALLBACK_ORDER}
+      - BAIDU_PLANT_API_KEY=${BAIDU_PLANT_API_KEY}
+      - BAIDU_PLANT_SECRET_KEY=${BAIDU_PLANT_SECRET_KEY}
+      - DASHSCOPE_API_KEY=${DASHSCOPE_API_KEY}
+      - QWEN_VL_MODEL=${QWEN_VL_MODEL}
+      - PLANT_ID_API_KEY=${PLANT_ID_API_KEY}
+      - EMBEDDING_BASE_URL=${EMBEDDING_BASE_URL}
+      - EMBEDDING_API_KEY=${EMBEDDING_API_KEY}
+      - EMBEDDING_MODEL=${EMBEDDING_MODEL}
       - API_KEY=${AI_AGENT_API_KEY}
-      - LOG_LEVEL=WARNING
-      - PYTHONOPTIMIZE=2
+      - CHROMA_PERSIST_DIR=/app/data/chroma
     volumes:
       - agent-data:/app/data
     deploy:
       resources:
         limits:
-          memory: 256M
+          memory: 512M
         reservations:
           memory: 100M
     healthcheck:
@@ -90,49 +90,20 @@ services:
     depends_on:
       mysql:
         condition: service_healthy
+      ai-agent:
+        condition: service_started
     environment:
-      NODE_ENV: production
-      NODE_OPTIONS: --max-old-space-size=192
       PORT: 3000
-      GLOBAL_PREFIX: ${GLOBAL_PREFIX}
-      CORS_ORIGIN: ${CORS_ORIGIN}
-      PUBLIC_BASE_URL: ${PUBLIC_BASE_URL}
       DATABASE_URL: mysql://${MYSQL_USER}:${MYSQL_PASSWORD}@mysql:3306/${MYSQL_DATABASE}?connection_limit=5
-      DATABASE_ENCRYPTION_KEY: ${DATABASE_ENCRYPTION_KEY}
-      DATABASE_SSL_ENABLED: 'false'
-      BACKUP_CRON: ${BACKUP_CRON}
-      BACKUP_DIR: ${BACKUP_DIR}
-      BACKUP_RETENTION_DAYS: ${BACKUP_RETENTION_DAYS}
-      THROTTLE_TTL_MS: ${THROTTLE_TTL_MS}
-      THROTTLE_LIMIT: ${THROTTLE_LIMIT}
-      AI_PROXY_BASE_URL: ${AI_PROXY_BASE_URL}
-      AI_PROXY_API_KEY: ${AI_PROXY_API_KEY}
-      AI_PROXY_MODEL: ${AI_PROXY_MODEL}
+      CORS_ORIGIN: ${CORS_ORIGIN}
+      SESSION_SECRET: ${SESSION_SECRET}
+      WECHAT_MINI_PROGRAM_APP_ID: ${WECHAT_MINI_PROGRAM_APP_ID}
+      WECHAT_MINI_PROGRAM_APP_SECRET: ${WECHAT_MINI_PROGRAM_APP_SECRET}
+      WECHAT_MINIPROGRAM_ENV_VERSION: ${WECHAT_MINIPROGRAM_ENV_VERSION}
       AI_AGENT_URL: ${AI_AGENT_URL}
       AI_AGENT_API_KEY: ${AI_AGENT_API_KEY}
-      AI_DAILY_QUOTA: ${AI_DAILY_QUOTA}
-      AI_CACHE_TTL_MS: ${AI_CACHE_TTL_MS}
-      WEATHER_CACHE_TTL_MS: ${WEATHER_CACHE_TTL_MS}
-      IMAGE_CACHE_TTL_MS: ${IMAGE_CACHE_TTL_MS}
-      REQUEST_LOG_RETENTION_DAYS: ${REQUEST_LOG_RETENTION_DAYS}
-      ADMIN_USERNAME: ${ADMIN_USERNAME}
-      ADMIN_PASSWORD: ${ADMIN_PASSWORD}
-      ADMIN_SESSION_SECRET: ${ADMIN_SESSION_SECRET}
-      ADMIN_SESSION_TTL_MS: ${ADMIN_SESSION_TTL_MS}
-      H5_LOGIN_PHONE: ${H5_LOGIN_PHONE}
-      H5_LOGIN_CODE: ${H5_LOGIN_CODE}
-      H5_LOGIN_NICKNAME: ${H5_LOGIN_NICKNAME}
-      WECHAT_MINI_PROGRAM_APP_ID: ${WECHAT_MINI_PROGRAM_APP_ID}
-      WECHAT_MINI_PROGRAM_SECRET: ${WECHAT_MINI_PROGRAM_SECRET}
-      ALIYUN_SMS_ACCESS_KEY_ID: ${ALIYUN_SMS_ACCESS_KEY_ID}
-      ALIYUN_SMS_ACCESS_KEY_SECRET: ${ALIYUN_SMS_ACCESS_KEY_SECRET}
-      ALIYUN_SMS_SIGN_NAME: ${ALIYUN_SMS_SIGN_NAME}
-      ALIYUN_SMS_TEMPLATE_CODE: ${ALIYUN_SMS_TEMPLATE_CODE}
-      APP_LOG_LEVELS: ${APP_LOG_LEVELS}
-      EXPOSE_INTERNAL_ERROR_DETAILS: 'false'
     volumes:
       - server-uploads:/workspace/apps/server/var/uploads
-      - server-backups:/workspace/apps/server/var/backups
     deploy:
       resources:
         limits:
@@ -143,7 +114,7 @@ services:
       test:
         - CMD-SHELL
         - >-
-          node -e "fetch('http://127.0.0.1:3000/${GLOBAL_PREFIX}/health')
+          node -e "fetch('http://127.0.0.1:3000/api/health')
           .then((response) => process.exit(response.ok ? 0 : 1))
           .catch(() => process.exit(1))"
       interval: 30s
@@ -176,7 +147,6 @@ services:
 volumes:
   mysql-data:
   server-uploads:
-  server-backups:
   agent-data:
 
 networks:

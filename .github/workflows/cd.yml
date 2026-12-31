@@ -80,10 +80,8 @@ jobs:
             context: .
             image-suffix: florist-client
             build-args: |
-              VITE_APP_PUBLIC_BASE=/
+              VITE_APP_TITLE=植愈日记
               VITE_SERVER_BASEURL=/api
-              VITE_APP_PROXY_ENABLE=false
-              VITE_DELETE_CONSOLE=true
           - name: agent
             file: services/ai-agent/Dockerfile
             context: services/ai-agent

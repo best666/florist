@@ -23,7 +23,7 @@ docker compose --env-file .env -f docker-compose.prod.yml up -d --remove-orphans
 # 因此通过 docker compose exec 在容器内执行检查
 HEALTH_MAX_WAIT_SECONDS=60
 HEALTH_CHECK_INTERVAL=2
-API_PREFIX="${GLOBAL_PREFIX:-api}"
+API_PREFIX="api"
 COMPOSE_FILE="${COMPOSE_FILE:-docker-compose.prod.yml}"
 
 echo ""

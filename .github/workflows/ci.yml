@@ -41,10 +41,8 @@ jobs:
       # typecheck、server build、client build 并行执行，输出分流便于排查
       - name: Typecheck and build (parallel)
         env:
-          VITE_APP_PUBLIC_BASE: /
+          VITE_APP_TITLE: 植愈日记
           VITE_SERVER_BASEURL: /api
-          VITE_APP_PROXY_ENABLE: 'false'
-          VITE_DELETE_CONSOLE: 'true'
         run: |
           set -e
           FAIL=0

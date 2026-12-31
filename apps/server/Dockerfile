@@ -32,7 +32,7 @@ COPY --from=build /workspace/apps/server/docker-entrypoint.sh ./docker-entrypoin
 COPY --from=build /workspace/packages/contracts /workspace/packages/contracts
 COPY --from=build /workspace/node_modules /workspace/node_modules
 COPY --from=build /pnpm /pnpm
-RUN mkdir -p var/uploads var/backups .runtime && \
+RUN mkdir -p var/uploads .runtime && \
     useradd --create-home --shell /bin/bash florist && \
     chown -R florist:florist /workspace && \
     chown -R florist:florist /pnpm
