@@ -1,66 +1,77 @@
-"""FastAPI application entry point with lifespan management."""
-
 from __future__ import annotations
 
 import logging
-from contextlib import asynccontextmanager
-from typing import AsyncGenerator
 
-from fastapi import FastAPI
-from fastapi.middleware.cors import CORSMiddleware
+from fastapi import Depends, FastAPI, Header, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
 
+from app.advice import AdviceGenerationError, generate_daily_advice
 from app.config import settings
-from app.memory.db import MemoryDatabase
+from app.knowledge import knowledge_base
+from app.schemas import AdviceRequest, HealthResponse, IdentifyRequest, IdentifyResult
+from app.vision import identify_plant
 
 logging.basicConfig(
-    level=getattr(logging, settings.log_level),
+    level=logging.INFO,
     format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
 )
 logger = logging.getLogger(__name__)
 
 
-@asynccontextmanager
-async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
-    logger.info("Starting Florist AI Agent service...")
-
-    # Initialize SQLite memory database
-    memory_db = MemoryDatabase(settings.sqlite_path)
-    await memory_db.initialize()
-    app.state.memory_db = memory_db
-
-    # MySQL pool is initialized lazily on first use
-
-    # Vector store is initialized lazily on first use
-
-    logger.info("Florist AI Agent service started successfully")
-    yield
-
-    # Shutdown
-    logger.info("Shutting down Florist AI Agent service...")
-    await memory_db.close()
-    logger.info("Shutdown complete")
+class ApiError(Exception):
+    def __init__(self, status_code: int, code: str, message: str) -> None:
+        super().__init__(message)
+        self.status_code = status_code
+        self.code = code
+        self.message = message
 
 
-def create_app() -> FastAPI:
-    app = FastAPI(
-        title="Florist AI Agent",
-        description="智能养花 AI 助手 — 提供对话式植物养护建议、病虫害诊断、每日养护提醒",
-        version="0.1.0",
-        lifespan=lifespan,
+def _error_response(status_code: int, code: str, message: str) -> JSONResponse:
+    return JSONResponse(status_code=status_code, content={"error": {"code": code, "message": message}})
+
+
+app = FastAPI(title="Florist AI Agent", version="0.2.0")
+
+
+@app.exception_handler(ApiError)
+async def api_error_handler(_: Request, exc: ApiError) -> JSONResponse:
+    return _error_response(exc.status_code, exc.code, exc.message)
+
+
+@app.exception_handler(RequestValidationError)
+async def validation_error_handler(_: Request, exc: RequestValidationError) -> JSONResponse:
+    messages = "; ".join(
+        f"{'.'.join(str(part) for part in error.get('loc', []))}: {error.get('msg', '')}"
+        for error in exc.errors()
+    )
+    return _error_response(400, "BAD_REQUEST", messages or "请求参数不合法")
+
+
+def require_api_key(x_api_key: str | None = Header(default=None, alias="x-api-key")) -> None:
+    if x_api_key != settings.api_key:
+        raise ApiError(401, "UNAUTHORIZED", "x-api-key 不正确")
+
+
+@app.get("/health", response_model=HealthResponse)
+async def health() -> HealthResponse:
+    return HealthResponse(
+        llmConfigured=bool(settings.llm_api_key),
+        visionProvider=settings.vision_provider,
+        knowledgeCount=knowledge_base.count(),
     )
 
-    app.add_middleware(
-        CORSMiddleware,
-        allow_origins=settings.cors_origins,
-        allow_credentials=True,
-        allow_methods=["POST", "GET", "OPTIONS"],
-        allow_headers=["Content-Type", "X-API-Key"],
-    )
 
-    from app.api.router import api_router
-    app.include_router(api_router)
-
-    return app
+@app.post("/identify", response_model=IdentifyResult)
+async def identify(payload: IdentifyRequest, _: None = Depends(require_api_key)) -> IdentifyResult:
+    return await identify_plant(payload.imageBase64, payload.mimeType)
 
 
-app = create_app()
+@app.post("/advice/daily")
+async def advice_daily(payload: AdviceRequest, _: None = Depends(require_api_key)) -> dict:
+    try:
+        response = await generate_daily_advice(payload)
+    except AdviceGenerationError as exc:
+        logger.warning("每日建议失败: %s", exc)
+        raise ApiError(502, "AI_ADVICE_FAILED", "今日建议未生成，稍后再试") from exc
+    return response.model_dump()
