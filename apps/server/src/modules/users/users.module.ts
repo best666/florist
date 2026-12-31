@@ -1,13 +1,11 @@
 import { Module } from '@nestjs/common';
-import { ConfigModule } from '@nestjs/config';
-import { DatabaseCryptoService } from '../../common/services/database-crypto.service';
+import { WeatherModule } from '../weather/weather.module';
 import { UsersController } from './users.controller';
 import { UsersService } from './users.service';
 
 @Module({
-  imports: [ConfigModule],
+  imports: [WeatherModule],
   controllers: [UsersController],
-  providers: [DatabaseCryptoService, UsersService],
-  exports: [DatabaseCryptoService, UsersService],
+  providers: [UsersService],
 })
 export class UsersModule {}

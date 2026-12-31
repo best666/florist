@@ -1,17 +1,11 @@
 import { Controller, Get } from '@nestjs/common';
-
-interface HealthCheckResponse {
-  status: 'ok';
-  service: string;
-}
+import { Public } from '../../common/decorators/public.decorator';
 
 @Controller('health')
 export class HealthController {
+  @Public()
   @Get()
-  public getHealth(): HealthCheckResponse {
-    return {
-      status: 'ok',
-      service: 'florist-server',
-    };
+  public getHealth(): { status: 'ok' } {
+    return { status: 'ok' };
   }
 }

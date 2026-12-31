@@ -1,291 +1,136 @@
-import { RecordActionType, type IImageAsset, type IRecord } from '@florist/contracts';
-import { Injectable, NotFoundException } from '@nestjs/common';
-import type { CareRecord, CareRecordImage, Prisma, RecordUndoLog } from '@prisma/client';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { RecordActionType, type ICareRecord } from '@florist/contracts';
+import type { CareRecord, CareRecordImage } from '@prisma/client';
 import { createEntityId } from '../../common/utils/entity-id';
-import { FlowersService } from '../flowers/flowers.service';
+import { isUserUploadUrl } from '../../common/utils/uploads';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateRecordDto } from './dto/create-record.dto';
-import { SyncRecordDto } from './dto/sync-record.dto';
-import { UsersService } from '../users/users.service';
 
-const RECORD_UNDO_WINDOW_MS = 5 * 60 * 1000;
+type CareRecordWithImages = CareRecord & { images: CareRecordImage[] };
 
-type RecordWithImages = CareRecord & { images: CareRecordImage[] };
+const DEFAULT_LIST_LIMIT = 50;
+const MAX_LIST_LIMIT = 200;
+const CREATED_AT_MAX_FUTURE_MS = 5 * 60 * 1000;
 
-export interface RecordUndoLogResponse {
-  id: string;
-  recordId: string;
-  flowerId: string;
-  actionType: string;
-  revertedAt: string;
-  originalCreatedAt: string;
-  note?: string;
-}
-
-export interface RecordCenterResponse {
-  records: IRecord[];
-  undoLogs: RecordUndoLogResponse[];
-}
-
-function normalizeOptionalString(value?: string): string | null {
-  const normalizedValue = value?.trim();
-  return normalizedValue && normalizedValue.length > 0 ? normalizedValue : null;
-}
-
-function mapImage(image: CareRecordImage): IImageAsset {
-  return {
-    id: image.id,
-    url: image.url,
-    ...(image.compressedUrl ? { compressedUrl: image.compressedUrl } : {}),
-    createdAt: image.createdAt.toISOString(),
-  };
-}
-
-function mapRecord(record: RecordWithImages): IRecord {
+function toRecordDto(record: CareRecordWithImages): ICareRecord {
   return {
     id: record.id,
+    userId: record.userId,
     flowerId: record.flowerId,
     actionType: record.actionType as RecordActionType,
-    ...(record.note ? { note: record.note } : {}),
-    images: record.images.map(mapImage),
+    note: record.note,
+    images: record.images.map(image => ({
+      url: image.url,
+      compressedUrl: image.compressedUrl,
+    })),
     cooldownMinutes: record.cooldownMinutes,
     createdAt: record.createdAt.toISOString(),
   };
 }
 
-function mapUndoLog(log: RecordUndoLog): RecordUndoLogResponse {
-  return {
-    id: log.id,
-    recordId: log.recordId,
-    flowerId: log.flowerId,
-    actionType: log.actionType,
-    revertedAt: log.revertedAt.toISOString(),
-    originalCreatedAt: log.originalCreatedAt.toISOString(),
-    ...(log.note ? { note: log.note } : {}),
-  };
-}
-
 @Injectable()
 export class RecordsService {
-  public constructor(
-    private readonly prisma: PrismaService,
-    private readonly flowersService: FlowersService,
-    private readonly usersService: UsersService,
-  ) {}
+  public constructor(private readonly prisma: PrismaService) {}
 
-  private async resolveUserId(userIdInput?: string): Promise<string> {
-    return this.usersService.resolveCurrentUserId(userIdInput);
-  }
+  public async list(userId: string, flowerId: string, rawLimit?: string): Promise<{ items: ICareRecord[] }> {
+    await this.assertOwnedFlower(userId, flowerId, false);
 
-  public async getRecordCenter(userIdInput?: string): Promise<RecordCenterResponse> {
-    const userId = await this.resolveUserId(userIdInput);
+    const parsedLimit = Number.parseInt(rawLimit ?? '', 10);
+    const limit = Number.isFinite(parsedLimit) && parsedLimit >= 1
+      ? Math.min(parsedLimit, MAX_LIST_LIMIT)
+      : DEFAULT_LIST_LIMIT;
+
     const records = await this.prisma.careRecord.findMany({
-      where: { userId },
-      include: { images: true },
+      where: { flowerId },
       orderBy: { createdAt: 'desc' },
+      take: limit,
+      include: { images: true },
     });
 
-    const undoLogs = await this.prisma.recordUndoLog.findMany({
-      where: { userId },
-      orderBy: { revertedAt: 'desc' },
-    });
-
-    return {
-      records: records.map(mapRecord),
-      undoLogs: undoLogs.map(mapUndoLog),
-    };
+    return { items: records.map(toRecordDto) };
   }
 
-  public async addRecord(payload: CreateRecordDto, userIdInput?: string): Promise<IRecord> {
-    const userId = await this.resolveUserId(userIdInput);
-    await this.flowersService.getFlowerById(payload.flowerId, userId);
+  public async create(userId: string, flowerId: string, dto: CreateRecordDto): Promise<{ record: ICareRecord }> {
+    await this.assertOwnedFlower(userId, flowerId, true);
 
-    const recordId = payload.id || createEntityId('record');
-    const createdAt = new Date();
+    const createdAt = dto.createdAt ? new Date(dto.createdAt) : new Date();
+    if (Number.isNaN(createdAt.getTime()) || createdAt.getTime() > Date.now() + CREATED_AT_MAX_FUTURE_MS) {
+      throw new BadRequestException({ code: 'BAD_REQUEST', message: '时间不能晚于现在' });
+    }
 
-    await this.prisma.$transaction(async (transaction) => {
-      await transaction.careRecord.create({
+    const imageUrl = dto.imageUrl && dto.imageUrl.length > 0 ? dto.imageUrl : null;
+    if (imageUrl !== null && !isUserUploadUrl(userId, imageUrl)) {
+      throw new NotFoundException({ code: 'NOT_FOUND', message: '没找到相关内容。' });
+    }
+
+    const note = dto.note && dto.note.length > 0 ? dto.note : null;
+
+    const record = await this.prisma.$transaction(async (tx) => {
+      const created = await tx.careRecord.create({
         data: {
-          id: recordId,
+          id: createEntityId('rec'),
           userId,
-          flowerId: payload.flowerId,
-          actionType: payload.actionType,
-          note: normalizeOptionalString(payload.note),
-          cooldownMinutes: payload.cooldownMinutes ?? 10,
+          flowerId,
+          actionType: dto.actionType,
+          note,
+          cooldownMinutes: 0,
           createdAt,
         },
       });
 
-      if (payload.images.length > 0) {
-        await transaction.careRecordImage.createMany({
-          data: payload.images.map(image => ({
-            id: image.id || createEntityId('record-image'),
-            recordId,
-            url: image.url,
-            compressedUrl: image.compressedUrl ?? null,
-            createdAt: new Date(image.createdAt),
-          })),
+      let image: CareRecordImage | null = null;
+      if (imageUrl !== null) {
+        image = await tx.careRecordImage.create({
+          data: { id: createEntityId('rim'), recordId: created.id, url: imageUrl },
         });
       }
 
-      if (payload.actionType === RecordActionType.Watering) {
-        await transaction.flower.update({
-          where: { id: payload.flowerId },
-          data: {
-            lastWateredAt: createdAt,
-            careStatus: 'healthy',
-            updatedAt: createdAt,
-          },
+      if (dto.actionType === RecordActionType.Watering || dto.actionType === RecordActionType.Fertilizing) {
+        const latest = await tx.careRecord.findFirst({
+          where: { flowerId, actionType: dto.actionType },
+          orderBy: { createdAt: 'desc' },
+          select: { createdAt: true },
+        });
+        const latestCreatedAt = latest?.createdAt ?? createdAt;
+        await tx.flower.update({
+          where: { id: flowerId },
+          data: dto.actionType === RecordActionType.Watering
+            ? { lastWateredAt: latestCreatedAt }
+            : { lastFertilizedAt: latestCreatedAt },
         });
       }
 
-      if (payload.actionType === RecordActionType.Fertilizing) {
-        await transaction.flower.update({
-          where: { id: payload.flowerId },
-          data: {
-            lastFertilizedAt: createdAt,
-            careStatus: 'healthy',
-            updatedAt: createdAt,
-          },
-        });
-      }
+      return { ...created, images: image ? [image] : [] };
     });
 
-    const record = await this.prisma.careRecord.findUnique({
-      where: { id: recordId },
-      include: { images: true },
-    });
-
-    if (!record) {
-      throw new NotFoundException('养护记录创建失败');
-    }
-
-    return mapRecord(record);
+    return { record: toRecordDto(record) };
   }
 
-  public async undoRecord(recordId: string, userIdInput?: string): Promise<{ succeeded: boolean, center: RecordCenterResponse }> {
-    const userId = await this.resolveUserId(userIdInput);
-    const targetRecord = await this.prisma.careRecord.findFirst({
+  public async remove(userId: string, recordId: string): Promise<{ deleted: true }> {
+    const record = await this.prisma.careRecord.findFirst({
       where: { id: recordId, userId },
-      include: { images: true },
+      select: { id: true },
     });
-
-    if (!targetRecord) {
-      return {
-        succeeded: false,
-        center: await this.getRecordCenter(userId),
-      };
+    if (!record) {
+      throw new NotFoundException({ code: 'NOT_FOUND', message: '没找到相关内容。' });
     }
 
-    if (Date.now() - targetRecord.createdAt.getTime() > RECORD_UNDO_WINDOW_MS) {
-      return {
-        succeeded: false,
-        center: await this.getRecordCenter(userId),
-      };
-    }
+    await this.prisma.careRecord.delete({ where: { id: record.id } });
 
-    await this.prisma.$transaction(async (transaction) => {
-      await transaction.recordUndoLog.create({
-        data: {
-          id: createEntityId('undo'),
-          userId,
-          recordId: targetRecord.id,
-          flowerId: targetRecord.flowerId,
-          actionType: targetRecord.actionType,
-          revertedAt: new Date(),
-          originalCreatedAt: targetRecord.createdAt,
-          note: targetRecord.note,
-        },
-      });
-
-      await transaction.careRecordImage.deleteMany({ where: { recordId } });
-      await transaction.careRecord.delete({ where: { id: recordId } });
-
-      if (
-        targetRecord.actionType === RecordActionType.Watering
-        || targetRecord.actionType === RecordActionType.Fertilizing
-      ) {
-        const latestWatering = await transaction.careRecord.findFirst({
-          where: {
-            userId,
-            flowerId: targetRecord.flowerId,
-            actionType: RecordActionType.Watering,
-          },
-          orderBy: { createdAt: 'desc' },
-        });
-        const latestFertilizing = await transaction.careRecord.findFirst({
-          where: {
-            userId,
-            flowerId: targetRecord.flowerId,
-            actionType: RecordActionType.Fertilizing,
-          },
-          orderBy: { createdAt: 'desc' },
-        });
-
-        await transaction.flower.update({
-          where: { id: targetRecord.flowerId },
-          data: {
-            lastWateredAt: latestWatering?.createdAt ?? null,
-            lastFertilizedAt: latestFertilizing?.createdAt ?? null,
-            updatedAt: new Date(),
-          },
-        });
-      }
-    });
-
-    return {
-      succeeded: true,
-      center: await this.getRecordCenter(userId),
-    };
+    return { deleted: true };
   }
 
-  public async syncRecordsBatch(
-    payloads: ReadonlyArray<SyncRecordDto>,
-    userIdInput?: string,
-  ): Promise<RecordCenterResponse> {
-    const userId = await this.resolveUserId(userIdInput);
-
-    await this.prisma.$transaction(async (transaction) => {
-      for (const payload of payloads) {
-        await this.flowersService.getFlowerById(payload.flowerId, userId);
-
-        await transaction.careRecord.upsert({
-          where: { id: payload.id },
-          update: {
-            userId,
-            flowerId: payload.flowerId,
-            actionType: payload.actionType,
-            note: normalizeOptionalString(payload.note),
-            cooldownMinutes: payload.cooldownMinutes ?? 10,
-            createdAt: new Date(payload.createdAt),
-          },
-          create: {
-            id: payload.id,
-            userId,
-            flowerId: payload.flowerId,
-            actionType: payload.actionType,
-            note: normalizeOptionalString(payload.note),
-            cooldownMinutes: payload.cooldownMinutes ?? 10,
-            createdAt: new Date(payload.createdAt),
-          },
-        });
-
-        await transaction.careRecordImage.deleteMany({ where: { recordId: payload.id } });
-
-        if (payload.images.length > 0) {
-          await transaction.careRecordImage.createMany({
-            data: payload.images.map(image => ({
-              id: image.id || createEntityId('record-image'),
-              recordId: payload.id,
-              url: image.url,
-              compressedUrl: image.compressedUrl ?? null,
-              createdAt: new Date(image.createdAt),
-            })),
-          });
-        }
-      }
+  private async assertOwnedFlower(userId: string, flowerId: string, requireNotDeleted: boolean): Promise<void> {
+    const flower = await this.prisma.flower.findFirst({
+      where: {
+        id: flowerId,
+        userId,
+        ...(requireNotDeleted ? { isDeleted: false } : {}),
+      },
+      select: { id: true },
     });
-
-    return this.getRecordCenter(userId);
+    if (!flower) {
+      throw new NotFoundException({ code: 'NOT_FOUND', message: '没找到相关内容。' });
+    }
   }
 }

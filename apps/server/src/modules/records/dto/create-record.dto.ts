@@ -1,57 +1,27 @@
 import { RecordActionType } from '@florist/contracts';
-import { Type } from 'class-transformer';
-import {
-  IsArray,
-  IsDateString,
-  IsEnum,
-  IsInt,
-  IsOptional,
-  IsString,
-  Max,
-  MaxLength,
-  Min,
-  ValidateNested,
-} from 'class-validator';
-import { ImageAssetItemDto } from '../../../common/dto/image-asset.dto';
+import { Transform } from 'class-transformer';
+import { IsEnum, IsISO8601, IsOptional, IsString, MaxLength } from 'class-validator';
+
+const trimString = ({ value }: { value: unknown }): unknown =>
+  typeof value === 'string' ? value.trim() : value;
 
 export class CreateRecordDto {
-  @IsOptional()
-  @IsString()
-  public id?: string;
-
-  @IsString()
-  public flowerId!: string;
-
   @IsEnum(RecordActionType)
   public actionType!: RecordActionType;
 
   @IsOptional()
+  @Transform(trimString)
   @IsString()
-  @MaxLength(300)
+  @MaxLength(200, { message: '备注最多 200 字' })
   public note?: string;
-
-  @IsArray()
-  @ValidateNested({ each: true })
-  @Type(() => ImageAssetItemDto)
-  public images!: ImageAssetItemDto[];
 
   @IsOptional()
-  @IsInt()
-  @Min(1)
-  @Max(1440)
-  public cooldownMinutes?: number;
-}
+  @Transform(trimString)
+  @IsString()
+  @MaxLength(512)
+  public imageUrl?: string;
 
-export class UndoRecordResponseDto {
-  public succeeded!: boolean;
-}
-
-export class RecordUndoLogDto {
-  public id!: string;
-  public recordId!: string;
-  public flowerId!: string;
-  public actionType!: string;
-  public revertedAt!: string;
-  public originalCreatedAt!: string;
-  public note?: string;
+  @IsOptional()
+  @IsISO8601({}, { message: '时间格式不正确' })
+  public createdAt?: string;
 }

@@ -1,12 +1,13 @@
-import { createParamDecorator, ExecutionContext } from '@nestjs/common';
+import { createParamDecorator, ExecutionContext, UnauthorizedException } from '@nestjs/common';
 
+/** 从 Bearer token 解析出的当前用户 id（AuthGuard 写入请求）。 */
 export const CurrentUserId = createParamDecorator(
-  (_data: unknown, context: ExecutionContext): string | undefined => {
-    const request = context.switchToHttp().getRequest<{
-      headers?: Record<string, string | string[] | undefined>;
-    }>();
-    const headerValue = request.headers?.['x-user-id'];
+  (_data: unknown, context: ExecutionContext): string => {
+    const request = context.switchToHttp().getRequest<{ userId?: string }>();
+    if (!request.userId) {
+      throw new UnauthorizedException({ code: 'UNAUTHORIZED', message: '登录已过期，请重新登录' });
+    }
 
-    return Array.isArray(headerValue) ? headerValue[0] : headerValue;
+    return request.userId;
   },
 );

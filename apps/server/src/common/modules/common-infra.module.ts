@@ -1,13 +1,10 @@
 import { Global, Module } from '@nestjs/common';
-import { CaptchaService } from '../services/captcha.service';
-import { PnvsService } from '../services/pnvs.service';
 import { RuntimeCacheService } from '../services/runtime-cache.service';
-import { RequestMonitorService } from '../services/request-monitor.service';
-import { SmsService } from '../services/sms.service';
+import { TokenService } from '../services/token.service';
 
 @Global()
 @Module({
-  providers: [RuntimeCacheService, RequestMonitorService, SmsService, CaptchaService, PnvsService],
-  exports: [RuntimeCacheService, RequestMonitorService, SmsService, CaptchaService, PnvsService],
+  providers: [RuntimeCacheService, TokenService],
+  exports: [RuntimeCacheService, TokenService],
 })
 export class CommonInfraModule {}

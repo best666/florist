@@ -1,286 +1,196 @@
-import { Injectable } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
-import { RuntimeCacheService } from '../../common/services/runtime-cache.service';
-import { RequestMonitorService } from '../../common/services/request-monitor.service';
-import type { ServerEnvConfig } from '../../config/server-env';
+import { BadRequestException, HttpException, HttpStatus, Injectable, Logger } from '@nestjs/common';
+import type { WeatherSnapshot } from '@florist/contracts';
+import type { Prisma } from '@prisma/client';
+import { createEntityId } from '../../common/utils/entity-id';
+import { PrismaService } from '../prisma/prisma.service';
 
-export interface CityOptionResponse {
-  id: string;
-  name: string;
-  country: string;
-  admin1?: string;
-  latitude: number;
-  longitude: number;
-  timezone?: string;
+export interface UserCity {
+  cityName: string | null;
+  cityLat: number | null;
+  cityLng: number | null;
 }
 
-export interface WeatherSnapshotResponse {
-  city: CityOptionResponse;
-  temperature: number;
-  humidity: number;
-  precipitationProbability: number;
-  windSpeed: number;
-  weatherCode: number;
-  weatherText: string;
-  fetchedAt: string;
-}
-
-interface OpenMeteoGeocodingResult {
-  id?: number;
+export interface GeocodeResult {
   name: string;
   latitude: number;
   longitude: number;
-  country: string;
-  admin1?: string;
-  timezone?: string;
+}
+
+interface OpenMeteoForecastResponse {
+  current?: {
+    time?: unknown;
+    temperature_2m?: unknown;
+    weather_code?: unknown;
+    relative_humidity_2m?: unknown;
+  };
+  daily?: {
+    temperature_2m_max?: unknown;
+    temperature_2m_min?: unknown;
+  };
 }
 
 interface OpenMeteoGeocodingResponse {
-  results?: OpenMeteoGeocodingResult[];
+  results?: Array<{
+    name?: unknown;
+    latitude?: unknown;
+    longitude?: unknown;
+  }>;
 }
 
-interface OpenMeteoWeatherResponse {
-  current: {
-    temperature_2m: number;
-    relative_humidity_2m: number;
-    precipitation_probability: number;
-    wind_speed_10m: number;
-    weather_code: number;
-    time: string;
-  };
-}
+/** WMO weather code → 中文天气现象（4.5 节映射表）。 */
+const WMO_WEATHER_TEXT: Record<number, string> = {
+  0: '晴',
+  1: '晴间多云',
+  2: '多云',
+  3: '阴',
+  45: '雾',
+  48: '雾',
+  51: '毛毛雨',
+  53: '毛毛雨',
+  55: '毛毛雨',
+  56: '冻毛毛雨',
+  57: '冻毛毛雨',
+  61: '小雨',
+  63: '中雨',
+  65: '大雨',
+  66: '冻雨',
+  67: '冻雨',
+  71: '小雪',
+  73: '中雪',
+  75: '大雪',
+  77: '米雪',
+  80: '阵雨',
+  81: '阵雨',
+  82: '阵雨',
+  85: '阵雪',
+  86: '阵雪',
+  95: '雷阵雨',
+  96: '雷阵雨伴冰雹',
+  99: '雷阵雨伴冰雹',
+};
 
-interface NominatimReverseResponse {
-  lat: string;
-  lon: string;
-  display_name?: string;
-  address?: {
-    city?: string;
-    town?: string;
-    county?: string;
-    state?: string;
-    country?: string;
-  };
-}
+const OPEN_METEO_TIMEOUT_MS = 10_000;
 
-function resolveReverseGeocodeAdmin1(result: NominatimReverseResponse, cityName: string): string | null {
-  const normalizedState = result.address?.state?.trim();
-
-  if (!/区|县$/.test(cityName)) {
-    return normalizedState ?? null;
-  }
-
-  const displaySegments = result.display_name
-    ?.split(',')
-    .map(segment => segment.trim())
-    .filter(segment => segment.length > 0) ?? [];
-  const citySegmentIndex = displaySegments.findIndex(segment => segment === cityName);
-
-  if (citySegmentIndex >= 0) {
-    const nextCityLevelSegment = displaySegments
-      .slice(citySegmentIndex + 1)
-      .find(segment => /市$/.test(segment));
-
-    if (nextCityLevelSegment) {
-      return nextCityLevelSegment;
-    }
-  }
-
-  return normalizedState ?? null;
-}
-
-function buildCityId(city: Pick<CityOptionResponse, 'name' | 'country'>): string {
-  return `${city.name}-${city.country}`.toLowerCase().replace(/\s+/g, '-');
-}
-
-function mapCity(result: OpenMeteoGeocodingResult): CityOptionResponse {
-  return {
-    id: String(result.id ?? buildCityId({ name: result.name, country: result.country })),
-    name: result.name,
-    country: result.country,
-    ...(result.admin1 ? { admin1: result.admin1 } : {}),
-    latitude: result.latitude,
-    longitude: result.longitude,
-    ...(result.timezone ? { timezone: result.timezone } : {}),
-  };
-}
-
-function mapReverseGeocodeCity(result: NominatimReverseResponse): CityOptionResponse | null {
-  const country = result.address?.country?.trim();
-  const cityName = result.address?.city?.trim()
-    || result.address?.town?.trim()
-    || result.address?.county?.trim();
-
-  if (!country || !cityName) {
-    return null;
-  }
-
-  const latitude = Number(result.lat);
-  const longitude = Number(result.lon);
-
-  if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) {
-    return null;
-  }
-
-  return {
-    id: buildCityId({ name: cityName, country }),
-    name: cityName,
-    country,
-    ...(resolveReverseGeocodeAdmin1(result, cityName)
-      ? { admin1: resolveReverseGeocodeAdmin1(result, cityName) as string }
-      : {}),
-    latitude,
-    longitude,
-    timezone: 'Asia/Shanghai',
-  };
-}
-
-function resolveWeatherText(weatherCode: number): string {
-  if (weatherCode === 0) {
-    return '晴朗';
-  }
-
-  if ([1, 2, 3].includes(weatherCode)) {
-    return '多云';
-  }
-
-  if ([45, 48].includes(weatherCode)) {
-    return '有雾';
-  }
-
-  if ([51, 53, 55, 61, 63, 65, 80, 81, 82].includes(weatherCode)) {
-    return '雨天';
-  }
-
-  if ([71, 73, 75, 77, 85, 86].includes(weatherCode)) {
-    return '降雪';
-  }
-
-  if ([95, 96, 99].includes(weatherCode)) {
-    return '雷暴';
-  }
-
-  return '阴天';
+function isFiniteNumber(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value);
 }
 
 @Injectable()
 export class WeatherService {
-  private readonly appEnv: ServerEnvConfig;
+  private readonly logger = new Logger(WeatherService.name);
 
-  public constructor(
-    configService: ConfigService,
-    private readonly runtimeCacheService: RuntimeCacheService,
-    private readonly requestMonitorService: RequestMonitorService,
-  ) {
-    this.appEnv = configService.getOrThrow<ServerEnvConfig>('app');
+  public constructor(private readonly prisma: PrismaService) {}
+
+  /**
+   * 城市名 → 经纬度（Open-Meteo 地理编码）。
+   * 解析不到抛 400 CITY_NOT_FOUND；上游失败抛 502 GEOCODE_FAILED。
+   */
+  public async geocodeCity(cityName: string): Promise<GeocodeResult> {
+    const url = `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(cityName)}&count=1&language=zh&format=json`;
+    let data: OpenMeteoGeocodingResponse;
+    try {
+      const response = await fetch(url, { signal: AbortSignal.timeout(OPEN_METEO_TIMEOUT_MS) });
+      if (!response.ok) {
+        throw new Error(`HTTP ${response.status}`);
+      }
+
+      data = await response.json() as OpenMeteoGeocodingResponse;
+    }
+    catch (error) {
+      this.logger.warn(`城市解析失败 name=${cityName}: ${error instanceof Error ? error.message : String(error)}`);
+      throw this.geocodeFailed();
+    }
+
+    const result = data.results?.[0];
+    if (!result || typeof result.name !== 'string' || result.name.length === 0 || !isFiniteNumber(result.latitude) || !isFiniteNumber(result.longitude)) {
+      throw new BadRequestException({ code: 'CITY_NOT_FOUND', message: '没找到这个城市，换个名字试试' });
+    }
+
+    return { name: result.name, latitude: result.latitude, longitude: result.longitude };
   }
 
-  private async requestJson<TResponse>(
-    endpoint: string,
-    baseUrl: string,
-    query: Record<string, string | number>,
-    options?: {
-      provider?: string;
-      headers?: Record<string, string>;
-    },
-  ): Promise<TResponse> {
-    const url = new URL(baseUrl);
+  /**
+   * 按 (cityName, dateKey) 缓存天气快照；未设城市或获取失败返回 null 且不写缓存。
+   */
+  public async getWeatherSnapshot(user: UserCity, dateKey: string): Promise<WeatherSnapshot | null> {
+    if (!user.cityName || user.cityLat === null || user.cityLng === null) {
+      return null;
+    }
 
-    Object.entries(query).forEach(([key, value]) => {
-      url.searchParams.set(key, String(value));
+    const cityName = user.cityName;
+    const cached = await this.prisma.dailyWeather.findUnique({
+      where: { cityName_dateKey: { cityName, dateKey } },
     });
+    if (cached) {
+      return cached.payload as unknown as WeatherSnapshot;
+    }
 
-    const requestHash = this.requestMonitorService.createPayloadHash('weather', {
-      endpoint,
-      query,
-    });
-    const startedAt = Date.now();
-    const { value, cacheHit } = await this.runtimeCacheService.remember<TResponse>(
-      `weather:${requestHash}`,
-      this.appEnv.weatherCacheTtlMs,
-      async () => {
-        const response = await fetch(url, options?.headers ? { headers: options.headers } : undefined);
+    try {
+      const url = `https://api.open-meteo.com/v1/forecast?latitude=${user.cityLat}&longitude=${user.cityLng}&current=temperature_2m,weather_code,relative_humidity_2m&daily=temperature_2m_max,temperature_2m_min&timezone=Asia%2FShanghai&forecast_days=1`;
+      const response = await fetch(url, { signal: AbortSignal.timeout(OPEN_METEO_TIMEOUT_MS) });
+      if (!response.ok) {
+        throw new Error(`HTTP ${response.status}`);
+      }
 
-        if (!response.ok) {
-          throw new Error('天气服务请求失败');
-        }
+      const data = await response.json() as OpenMeteoForecastResponse;
+      const current = data.current;
+      const weatherCode = current?.weather_code;
+      const tempMaxArr = data.daily?.temperature_2m_max;
+      const tempMinArr = data.daily?.temperature_2m_min;
+      const weatherText = typeof weatherCode === 'number' ? WMO_WEATHER_TEXT[weatherCode] : undefined;
+      if (
+        !current
+        || typeof weatherCode !== 'number'
+        || weatherText === undefined
+        || !isFiniteNumber(current.temperature_2m)
+        || !isFiniteNumber(current.relative_humidity_2m)
+        || typeof current.time !== 'string'
+        || !Array.isArray(tempMaxArr)
+        || !Array.isArray(tempMinArr)
+        || !isFiniteNumber(tempMaxArr[0])
+        || !isFiniteNumber(tempMinArr[0])
+      ) {
+        throw new Error(`响应字段不合法 weather_code=${String(weatherCode)}`);
+      }
 
-        return response.json() as Promise<TResponse>;
-      },
-    );
+      const snapshot: WeatherSnapshot = {
+        cityName,
+        weatherText,
+        temperature: Math.round(current.temperature_2m),
+        tempMin: Math.round(tempMinArr[0]),
+        tempMax: Math.round(tempMaxArr[0]),
+        humidity: current.relative_humidity_2m,
+        reportTime: current.time,
+      };
 
-    await this.requestMonitorService.logProxyRequest({
-      scope: 'weather',
-      endpoint,
-      requestHash,
-      cacheHit,
-      success: true,
-      statusCode: 200,
-      durationMs: Date.now() - startedAt,
-      upstreamProvider: options?.provider ?? 'open-meteo',
-    });
-
-    return value;
-  }
-
-  public async searchCities(keyword: string): Promise<CityOptionResponse[]> {
-    const response = await this.requestJson<OpenMeteoGeocodingResponse>(
-      'search',
-      'https://geocoding-api.open-meteo.com/v1/search',
-      {
-        name: keyword.trim(),
-        count: 8,
-        language: 'zh',
-        format: 'json',
-      },
-    );
-
-    return (response.results ?? []).map(mapCity);
-  }
-
-  public async reverseGeocode(latitude: number, longitude: number): Promise<CityOptionResponse | null> {
-    const response = await this.requestJson<NominatimReverseResponse>(
-      'reverse',
-      'https://nominatim.openstreetmap.org/reverse',
-      {
-        lat: latitude,
-        lon: longitude,
-        format: 'jsonv2',
-        'accept-language': 'zh-CN',
-      },
-      {
-        provider: 'nominatim',
-        headers: {
-          'User-Agent': 'florist-dev/0.1 weather-reverse',
+      const fetchedAt = new Date();
+      await this.prisma.dailyWeather.upsert({
+        where: { cityName_dateKey: { cityName, dateKey } },
+        create: {
+          id: createEntityId('wth'),
+          cityName,
+          dateKey,
+          payload: snapshot as unknown as Prisma.InputJsonValue,
+          fetchedAt,
         },
-      },
-    );
+        update: {
+          payload: snapshot as unknown as Prisma.InputJsonValue,
+          fetchedAt,
+        },
+      });
 
-    return mapReverseGeocodeCity(response);
+      return snapshot;
+    }
+    catch (error) {
+      this.logger.warn(`天气获取失败 cityName=${cityName}: ${error instanceof Error ? error.message : String(error)}`);
+      return null;
+    }
   }
 
-  public async fetchWeather(city: CityOptionResponse): Promise<WeatherSnapshotResponse> {
-    const response = await this.requestJson<OpenMeteoWeatherResponse>(
-      'current',
-      'https://api.open-meteo.com/v1/forecast',
-      {
-        latitude: city.latitude,
-        longitude: city.longitude,
-        current: 'temperature_2m,relative_humidity_2m,precipitation_probability,wind_speed_10m,weather_code',
-        timezone: city.timezone ?? 'Asia/Shanghai',
-        forecast_days: 1,
-      },
+  private geocodeFailed(): HttpException {
+    return new HttpException(
+      { code: 'GEOCODE_FAILED', message: '城市查询失败，稍后再试' },
+      HttpStatus.BAD_GATEWAY,
     );
-
-    return {
-      city,
-      temperature: response.current.temperature_2m,
-      humidity: response.current.relative_humidity_2m,
-      precipitationProbability: response.current.precipitation_probability,
-      windSpeed: response.current.wind_speed_10m,
-      weatherCode: response.current.weather_code,
-      weatherText: resolveWeatherText(response.current.weather_code),
-      fetchedAt: response.current.time,
-    };
   }
 }

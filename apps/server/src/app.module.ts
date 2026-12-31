@@ -1,86 +1,55 @@
 import { Module } from '@nestjs/common';
-import { ConfigModule } from '@nestjs/config';
-import { APP_FILTER } from '@nestjs/core';
-import { APP_INTERCEPTOR } from '@nestjs/core';
-import { APP_GUARD } from '@nestjs/core';
-import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
-import { ConfigService } from '@nestjs/config';
-import type { ServerEnvConfig } from './config/server-env';
-import { appConfig } from './config/app.config';
-import { HttpExceptionFilter } from './common/filters/http-exception.filter';
-import { RequestTraceInterceptor } from './common/interceptors/request-trace.interceptor';
-import { ResponseTransformInterceptor } from './common/interceptors/response-transform.interceptor';
+import { ConfigModule, ConfigService } from '@nestjs/config';
+import { APP_FILTER, APP_GUARD } from '@nestjs/core';
+import { ThrottlerModule } from '@nestjs/throttler';
 import { CommonInfraModule } from './common/modules/common-infra.module';
+import { HttpExceptionFilter } from './common/filters/http-exception.filter';
+import { AuthGuard } from './common/guards/auth.guard';
+import { RateLimitGuard } from './common/guards/rate-limit.guard';
+import { appConfig } from './config/app.config';
 import { getServerEnvFilePaths, validateServerEnv } from './config/server-env';
-import { AiProxyModule } from './modules/ai-proxy/ai-proxy.module';
+import { AiModule } from './modules/ai/ai.module';
 import { AuthModule } from './modules/auth/auth.module';
-import { AdminModule } from './modules/admin/admin.module';
-import { BackupsModule } from './modules/backups/backups.module';
-import { FeedbackModule } from './modules/feedback/feedback.module';
 import { FlowersModule } from './modules/flowers/flowers.module';
 import { HealthModule } from './modules/health/health.module';
 import { ImageModule } from './modules/image/image.module';
-import { MembersModule } from './modules/members/members.module';
 import { PrismaModule } from './modules/prisma/prisma.module';
 import { RecordsModule } from './modules/records/records.module';
-import { SchedulerModule } from './modules/scheduler/scheduler.module';
-import { SyncModule } from './modules/sync/sync.module';
-import { TaxonomyModule } from './modules/taxonomy/taxonomy.module';
 import { UsersModule } from './modules/users/users.module';
 import { WeatherModule } from './modules/weather/weather.module';
+
+const GLOBAL_RATE_LIMIT_PER_MINUTE = 60;
+const ONE_MINUTE_MS = 60_000;
 
 @Module({
   imports: [
     ConfigModule.forRoot({
       isGlobal: true,
       cache: true,
-      envFilePath: getServerEnvFilePaths(process.env.NODE_ENV),
+      envFilePath: getServerEnvFilePaths(),
       load: [appConfig],
       validate: validateServerEnv,
       expandVariables: true,
     }),
     ThrottlerModule.forRootAsync({
       inject: [ConfigService],
-      useFactory: (configService: ConfigService) => {
-        const appEnv = configService.getOrThrow<ServerEnvConfig>('app');
-        return [{ ttl: appEnv.throttleTtlMs, limit: appEnv.throttleLimit }];
-      },
+      useFactory: () => [{ ttl: ONE_MINUTE_MS, limit: GLOBAL_RATE_LIMIT_PER_MINUTE }],
     }),
     CommonInfraModule,
     PrismaModule,
     HealthModule,
-    AdminModule,
     AuthModule,
     UsersModule,
     FlowersModule,
     RecordsModule,
-    MembersModule,
-    FeedbackModule,
-    WeatherModule,
-    AiProxyModule,
     ImageModule,
-    SyncModule,
-    SchedulerModule,
-    BackupsModule,
-    TaxonomyModule,
+    WeatherModule,
+    AiModule,
   ],
   providers: [
-    {
-      provide: APP_GUARD,
-      useClass: ThrottlerGuard,
-    },
-    {
-      provide: APP_INTERCEPTOR,
-      useClass: RequestTraceInterceptor,
-    },
-    {
-      provide: APP_INTERCEPTOR,
-      useClass: ResponseTransformInterceptor,
-    },
-    {
-      provide: APP_FILTER,
-      useClass: HttpExceptionFilter,
-    },
+    { provide: APP_GUARD, useClass: RateLimitGuard },
+    { provide: APP_GUARD, useClass: AuthGuard },
+    { provide: APP_FILTER, useClass: HttpExceptionFilter },
   ],
 })
 export class AppModule {}

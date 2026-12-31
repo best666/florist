@@ -1,78 +1,40 @@
-import type { IFlower } from '@florist/contracts';
-import { Body, Controller, Delete, Get, Param, Patch, Post } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, Patch, Post } from '@nestjs/common';
 import { CurrentUserId } from '../../common/decorators/current-user-id.decorator';
+import { CreateFlowerDto, UpdateFlowerDto } from './dto/flower.dto';
 import { FlowersService } from './flowers.service';
-import { SyncFlowerBatchDto } from './dto/sync-flower.dto';
-import { UpsertFlowerDto } from './dto/upsert-flower.dto';
 
 @Controller('flowers')
 export class FlowersController {
   public constructor(private readonly flowersService: FlowersService) {}
 
   @Get()
-  public getFlowerCenter(@CurrentUserId() userId?: string) {
-    return this.flowersService.getFlowerCenter(userId);
-  }
-
-  @Get('recycle-bin')
-  public getRecycleBin(@CurrentUserId() userId?: string): Promise<ReadonlyArray<IFlower>> {
-    return this.flowersService.listRecycleBin(userId);
-  }
-
-  @Get(':id')
-  public getFlowerById(
-    @CurrentUserId() userId: string | undefined,
-    @Param('id') flowerId: string,
-  ): Promise<IFlower> {
-    return this.flowersService.getFlowerById(flowerId, userId);
+  public list(@CurrentUserId() userId: string) {
+    return this.flowersService.list(userId);
   }
 
   @Post()
-  public createFlower(
-    @CurrentUserId() userId: string | undefined,
-    @Body() payload: UpsertFlowerDto,
-  ): Promise<IFlower> {
-    return this.flowersService.upsertFlower(payload, undefined, userId);
+  @HttpCode(HttpStatus.OK)
+  public create(@CurrentUserId() userId: string, @Body() dto: CreateFlowerDto) {
+    return this.flowersService.create(userId, dto);
   }
 
-  @Post('sync/batch')
-  public syncFlowersBatch(
-    @CurrentUserId() userId: string | undefined,
-    @Body() payload: SyncFlowerBatchDto,
-  ) {
-    return this.flowersService.syncFlowersBatch(payload.items, userId);
+  @Get(':id')
+  public getOne(@CurrentUserId() userId: string, @Param('id') flowerId: string) {
+    return this.flowersService.getOne(userId, flowerId);
   }
 
   @Patch(':id')
-  public updateFlower(
-    @CurrentUserId() userId: string | undefined,
+  public update(
+    @CurrentUserId() userId: string,
     @Param('id') flowerId: string,
-    @Body() payload: UpsertFlowerDto,
-  ): Promise<IFlower> {
-    return this.flowersService.upsertFlower(payload, flowerId, userId);
+    @Body() dto: UpdateFlowerDto,
+  ) {
+    return this.flowersService.update(userId, flowerId, dto);
   }
 
   @Delete(':id')
-  public moveFlowerToRecycleBin(
-    @CurrentUserId() userId: string | undefined,
-    @Param('id') flowerId: string,
-  ): Promise<IFlower> {
-    return this.flowersService.moveFlowerToRecycleBin(flowerId, userId);
-  }
-
-  @Post(':id/restore')
-  public restoreFlower(
-    @CurrentUserId() userId: string | undefined,
-    @Param('id') flowerId: string,
-  ): Promise<IFlower> {
-    return this.flowersService.restoreFlower(flowerId, userId);
-  }
-
-  @Delete('recycle-bin/:id')
-  public purgeFlower(
-    @CurrentUserId() userId: string | undefined,
-    @Param('id') flowerId: string,
-  ): Promise<{ removedId: string }> {
-    return this.flowersService.purgeFlower(flowerId, userId);
+  @HttpCode(HttpStatus.OK)
+  public remove(@CurrentUserId() userId: string, @Param('id') flowerId: string) {
+    return this.flowersService.remove(userId, flowerId);
   }
 }

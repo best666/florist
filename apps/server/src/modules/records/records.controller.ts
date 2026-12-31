@@ -1,40 +1,44 @@
-import type { IRecord } from '@florist/contracts';
-import { Body, Controller, Get, Param, Post } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  HttpCode,
+  HttpStatus,
+  Param,
+  Post,
+  Query,
+} from '@nestjs/common';
 import { CurrentUserId } from '../../common/decorators/current-user-id.decorator';
 import { CreateRecordDto } from './dto/create-record.dto';
-import { RecordCenterResponse, RecordsService } from './records.service';
-import { SyncRecordBatchDto } from './dto/sync-record.dto';
+import { RecordsService } from './records.service';
 
-@Controller('records')
+@Controller()
 export class RecordsController {
   public constructor(private readonly recordsService: RecordsService) {}
 
-  @Get()
-  public getRecordCenter(@CurrentUserId() userId?: string): Promise<RecordCenterResponse> {
-    return this.recordsService.getRecordCenter(userId);
-  }
-
-  @Post()
-  public createRecord(
-    @CurrentUserId() userId: string | undefined,
-    @Body() payload: CreateRecordDto,
-  ): Promise<IRecord> {
-    return this.recordsService.addRecord(payload, userId);
-  }
-
-  @Post('sync/batch')
-  public syncRecordsBatch(
-    @CurrentUserId() userId: string | undefined,
-    @Body() payload: SyncRecordBatchDto,
-  ): Promise<RecordCenterResponse> {
-    return this.recordsService.syncRecordsBatch(payload.items, userId);
-  }
-
-  @Post(':id/undo')
-  public undoRecord(
-    @CurrentUserId() userId: string | undefined,
-    @Param('id') recordId: string,
+  @Get('flowers/:id/records')
+  public list(
+    @CurrentUserId() userId: string,
+    @Param('id') flowerId: string,
+    @Query('limit') limit?: string,
   ) {
-    return this.recordsService.undoRecord(recordId, userId);
+    return this.recordsService.list(userId, flowerId, limit);
+  }
+
+  @Post('flowers/:id/records')
+  @HttpCode(HttpStatus.OK)
+  public create(
+    @CurrentUserId() userId: string,
+    @Param('id') flowerId: string,
+    @Body() dto: CreateRecordDto,
+  ) {
+    return this.recordsService.create(userId, flowerId, dto);
+  }
+
+  @Delete('records/:id')
+  @HttpCode(HttpStatus.OK)
+  public remove(@CurrentUserId() userId: string, @Param('id') recordId: string) {
+    return this.recordsService.remove(userId, recordId);
   }
 }

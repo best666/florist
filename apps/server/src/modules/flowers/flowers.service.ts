@@ -1,344 +1,224 @@
-import type { IFlower, IImageAsset } from '@florist/contracts';
-import { Injectable, NotFoundException, UnauthorizedException } from '@nestjs/common';
-import type { Flower, FlowerImage, Prisma } from '@prisma/client';
-import { PrismaService } from '../prisma/prisma.service';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import {
+  FlowerCareDifficulty,
+  FlowerCategory,
+  FlowerPlacement,
+  PlantStatus,
+  type IFlower,
+} from '@florist/contracts';
+import type { Flower } from '@prisma/client';
 import { createEntityId } from '../../common/utils/entity-id';
-import { UpsertFlowerDto } from './dto/upsert-flower.dto';
-import { UsersService } from '../users/users.service';
+import { isUserUploadUrl } from '../../common/utils/uploads';
+import { PrismaService } from '../prisma/prisma.service';
+import { CreateFlowerDto, UpdateFlowerDto } from './dto/flower.dto';
 
-const FLOWER_RECYCLE_RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
-
-type FlowerWithImages = Flower & { images: FlowerImage[] };
-
-export interface FlowerCenterResponse {
-  flowers: IFlower[];
-  recycleBin: IFlower[];
+interface FlowerImageRef {
+  id: string;
+  url: string;
 }
 
-function normalizeOptionalString(value?: string): string | null {
-  const normalizedValue = value?.trim();
-  return normalizedValue && normalizedValue.length > 0 ? normalizedValue : null;
+type FlowerWithImages = Flower & { images: FlowerImageRef[] };
+
+function emptyToNull(value: string | undefined): string | null {
+  const trimmed = value?.trim() ?? '';
+  return trimmed.length > 0 ? trimmed : null;
 }
 
-function toIsoString(value: Date | null): string | undefined {
-  return value ? value.toISOString() : undefined;
+function resolveCoverUrl(flower: FlowerWithImages): string | null {
+  if (!flower.coverImageId) {
+    return null;
+  }
+
+  return flower.images.find(image => image.id === flower.coverImageId)?.url ?? null;
 }
 
-function mapImage(image: FlowerImage): IImageAsset {
-  return {
-    id: image.id,
-    url: image.url,
-    ...(image.compressedUrl ? { compressedUrl: image.compressedUrl } : {}),
-    createdAt: image.createdAt.toISOString(),
-  };
-}
-
-function mapFlower(flower: FlowerWithImages): IFlower {
+function toFlowerDto(flower: FlowerWithImages): IFlower {
   return {
     id: flower.id,
+    userId: flower.userId,
     name: flower.name,
-    ...(flower.nickname ? { nickname: flower.nickname } : {}),
-    category: flower.category as IFlower['category'],
-    placement: flower.placement as IFlower['placement'],
-    careDifficulty: flower.careDifficulty as IFlower['careDifficulty'],
-    careStatus: flower.careStatus as IFlower['careStatus'],
-    ...(toIsoString(flower.purchasedAt) ? { purchasedAt: flower.purchasedAt!.toISOString() } : {}),
-    ...(typeof flower.priceInCents === 'number' ? { priceInCents: flower.priceInCents } : {}),
-    ...(flower.note ? { note: flower.note } : {}),
-    ...(flower.coverImageId ? { coverImageId: flower.coverImageId } : {}),
-    images: flower.images.map(mapImage),
-    ...(toIsoString(flower.lastWateredAt) ? { lastWateredAt: flower.lastWateredAt!.toISOString() } : {}),
-    ...(toIsoString(flower.lastFertilizedAt) ? { lastFertilizedAt: flower.lastFertilizedAt!.toISOString() } : {}),
+    nickname: flower.nickname,
+    category: flower.category as FlowerCategory | null,
+    placement: flower.placement as FlowerPlacement | null,
+    careDifficulty: flower.careDifficulty as FlowerCareDifficulty | null,
+    careStatus: flower.careStatus as PlantStatus,
+    coverImageId: flower.coverImageId,
+    coverUrl: resolveCoverUrl(flower),
+    purchasedAt: flower.purchasedAt ? flower.purchasedAt.toISOString() : null,
+    note: flower.note,
+    lastWateredAt: flower.lastWateredAt ? flower.lastWateredAt.toISOString() : null,
+    lastFertilizedAt: flower.lastFertilizedAt ? flower.lastFertilizedAt.toISOString() : null,
     createdAt: flower.createdAt.toISOString(),
     updatedAt: flower.updatedAt.toISOString(),
     isDeleted: flower.isDeleted,
-    ...(toIsoString(flower.deletedAt) ? { deletedAt: flower.deletedAt!.toISOString() } : {}),
-    ...(toIsoString(flower.pendingPurgeAt) ? { pendingPurgeAt: flower.pendingPurgeAt!.toISOString() } : {}),
-    ...(flower.customCategoryId ? { customCategoryId: flower.customCategoryId } : {}),
-    ...(flower.customPlacementId ? { customPlacementId: flower.customPlacementId } : {}),
-    ...(flower.customCareDifficultyId ? { customCareDifficultyId: flower.customCareDifficultyId } : {}),
-    ...(flower.customCareStatusId ? { customCareStatusId: flower.customCareStatusId } : {}),
+    deletedAt: flower.deletedAt ? flower.deletedAt.toISOString() : null,
   };
+}
+
+const COVER_IMAGE_SELECT = { select: { id: true, url: true } } as const;
+
+interface FlowerUpdateData {
+  nickname?: string;
+  name?: string | null;
+  category?: string | null;
+  placement?: string | null;
+  careDifficulty?: string | null;
+  careStatus?: string;
+  purchasedAt?: Date;
+  note?: string | null;
+  coverImageId?: string | null;
 }
 
 @Injectable()
 export class FlowersService {
-  public constructor(
-    private readonly prisma: PrismaService,
-    private readonly usersService: UsersService,
-  ) {}
+  public constructor(private readonly prisma: PrismaService) {}
 
-  private async resolveUserId(userIdInput?: string): Promise<string> {
-    return this.usersService.resolveCurrentUserId(userIdInput);
-  }
-
-  public async getFlowerCenter(userIdInput?: string): Promise<FlowerCenterResponse> {
-    const userId = await this.resolveUserId(userIdInput);
-    await this.cleanupRecycleBinByUserId(userId);
-
+  public async list(userId: string): Promise<{ items: IFlower[] }> {
     const flowers = await this.prisma.flower.findMany({
       where: { userId, isDeleted: false },
-      include: { images: true },
       orderBy: { updatedAt: 'desc' },
+      include: { images: COVER_IMAGE_SELECT },
     });
 
-    const recycleBin = await this.prisma.flower.findMany({
-      where: { userId, isDeleted: true },
-      include: { images: true },
-      orderBy: { updatedAt: 'desc' },
-    });
-
-    return {
-      flowers: flowers.map(mapFlower),
-      recycleBin: recycleBin.map(mapFlower),
-    };
+    return { items: flowers.map(toFlowerDto) };
   }
 
-  public async getFlowerById(flowerId: string, userIdInput?: string): Promise<IFlower> {
-    const userId = await this.resolveUserId(userIdInput);
-    const flower = await this.prisma.flower.findFirst({
-      where: { id: flowerId, userId },
-      include: { images: true },
-    });
-
-    if (!flower) {
-      throw new NotFoundException('植株不存在');
+  public async create(userId: string, dto: CreateFlowerDto): Promise<{ flower: IFlower }> {
+    const coverUrl = emptyToNull(dto.coverUrl);
+    if (coverUrl !== null) {
+      this.assertOwnedUpload(userId, coverUrl);
     }
 
-    return mapFlower(flower);
+    const flower = await this.prisma.$transaction(async (tx) => {
+      const created = await tx.flower.create({
+        data: {
+          id: createEntityId('flw'),
+          userId,
+          nickname: dto.nickname,
+          name: emptyToNull(dto.name),
+          category: dto.category ?? null,
+          placement: dto.placement ?? null,
+          careDifficulty: dto.careDifficulty ?? null,
+          careStatus: PlantStatus.Normal,
+          purchasedAt: dto.purchasedAt ? new Date(dto.purchasedAt) : null,
+          note: emptyToNull(dto.note),
+        },
+      });
+      if (coverUrl === null) {
+        return { ...created, images: [] as FlowerImageRef[] };
+      }
+
+      const image = await tx.flowerImage.create({
+        data: { id: createEntityId('fim'), flowerId: created.id, url: coverUrl },
+      });
+      const updated = await tx.flower.update({
+        where: { id: created.id },
+        data: { coverImageId: image.id },
+      });
+
+      return { ...updated, images: [{ id: image.id, url: image.url }] };
+    });
+
+    return { flower: toFlowerDto(flower) };
   }
 
-  public async upsertFlower(payload: UpsertFlowerDto, flowerId?: string, userIdInput?: string): Promise<IFlower> {
-    const userId = await this.resolveUserId(userIdInput);
-    const existingFlower = flowerId
-      ? await this.prisma.flower.findFirst({ where: { id: flowerId, userId } })
-      : null;
-    const nextId = existingFlower?.id ?? createEntityId('flower');
-    const now = new Date();
+  public async getOne(userId: string, flowerId: string): Promise<{ flower: IFlower }> {
+    const flower = await this.findOwned(userId, flowerId);
 
-    const flowerData: Prisma.FlowerUncheckedCreateInput = {
-      id: nextId,
-      userId,
-      name: payload.name.trim(),
-      nickname: normalizeOptionalString(payload.nickname),
-      category: payload.category,
-      placement: payload.placement,
-      careDifficulty: payload.careDifficulty,
-      careStatus: payload.careStatus,
-      purchasedAt: payload.purchasedAt ? new Date(payload.purchasedAt) : null,
-      priceInCents: payload.priceInCents ?? null,
-      note: normalizeOptionalString(payload.note),
-      coverImageId: payload.coverImageId?.trim() || null,
-      lastWateredAt: payload.lastWateredAt ? new Date(payload.lastWateredAt) : null,
-      lastFertilizedAt: payload.lastFertilizedAt ? new Date(payload.lastFertilizedAt) : null,
-      createdAt: existingFlower?.createdAt ?? now,
-      updatedAt: now,
-      isDeleted: false,
-      deletedAt: null,
-      pendingPurgeAt: null,
-    };
+    return { flower: toFlowerDto(flower) };
+  }
 
-    await this.prisma.$transaction(async (transaction) => {
-      if (existingFlower) {
-        await transaction.flower.update({
-          where: { id: nextId },
-          data: flowerData,
-        });
-        await transaction.flowerImage.deleteMany({ where: { flowerId: nextId } });
+  public async update(userId: string, flowerId: string, dto: UpdateFlowerDto): Promise<{ flower: IFlower }> {
+    const existing = await this.findOwned(userId, flowerId);
+    const data: FlowerUpdateData = {};
+
+    if (dto.nickname !== undefined) {
+      data.nickname = dto.nickname;
+    }
+    if (dto.name !== undefined) {
+      data.name = emptyToNull(dto.name ?? undefined);
+    }
+    if (dto.category !== undefined) {
+      data.category = dto.category;
+    }
+    if (dto.placement !== undefined) {
+      data.placement = dto.placement;
+    }
+    if (dto.careDifficulty !== undefined) {
+      data.careDifficulty = dto.careDifficulty;
+    }
+    if (dto.careStatus !== undefined) {
+      data.careStatus = dto.careStatus;
+    }
+    if (dto.purchasedAt !== undefined) {
+      if (dto.purchasedAt === null) {
+        throw new BadRequestException({ code: 'BAD_REQUEST', message: '入手日期格式不正确' });
+      }
+
+      data.purchasedAt = new Date(dto.purchasedAt);
+    }
+    if (dto.note !== undefined) {
+      data.note = emptyToNull(dto.note ?? undefined);
+    }
+
+    let createdCoverImage: FlowerImageRef | null = null;
+    if (dto.coverUrl !== undefined) {
+      const nextCoverUrl = emptyToNull(dto.coverUrl ?? undefined);
+      if (nextCoverUrl === null) {
+        data.coverImageId = null;
       }
       else {
-        await transaction.flower.create({ data: flowerData });
+        this.assertOwnedUpload(userId, nextCoverUrl);
+        if (nextCoverUrl !== resolveCoverUrl(existing)) {
+          createdCoverImage = { id: createEntityId('fim'), url: nextCoverUrl };
+          data.coverImageId = createdCoverImage.id;
+        }
       }
+    }
 
-      if (payload.images.length > 0) {
-        await transaction.flowerImage.createMany({
-          data: payload.images.map(image => ({
-            id: image.id || createEntityId('flower-image'),
-            flowerId: nextId,
-            url: image.url,
-            compressedUrl: image.compressedUrl ?? null,
-            createdAt: new Date(image.createdAt),
-          })),
+    const updated = await this.prisma.$transaction(async (tx) => {
+      if (createdCoverImage !== null) {
+        await tx.flowerImage.create({
+          data: { id: createdCoverImage.id, flowerId: existing.id, url: createdCoverImage.url },
         });
       }
+
+      return tx.flower.update({
+        where: { id: existing.id },
+        data,
+        include: { images: COVER_IMAGE_SELECT },
+      });
     });
 
-    return this.getFlowerById(nextId, userId);
+    return { flower: toFlowerDto(updated) };
   }
 
-  public async moveFlowerToRecycleBin(flowerId: string, userIdInput?: string): Promise<IFlower> {
-    const userId = await this.resolveUserId(userIdInput);
-    const flower = await this.prisma.flower.findFirst({ where: { id: flowerId, userId } });
-
-    if (!flower) {
-      throw new NotFoundException('植株不存在');
-    }
-
-    const deletedAt = new Date();
-
+  /** 软删除：记录与图片保留，列表与每日建议不再包含。 */
+  public async remove(userId: string, flowerId: string): Promise<{ deleted: true }> {
+    await this.findOwned(userId, flowerId);
     await this.prisma.flower.update({
       where: { id: flowerId },
-      data: {
-        isDeleted: true,
-        deletedAt,
-        pendingPurgeAt: new Date(Date.now() + FLOWER_RECYCLE_RETENTION_MS),
-        updatedAt: deletedAt,
-      },
+      data: { isDeleted: true, deletedAt: new Date() },
     });
 
-    return this.getFlowerById(flowerId, userId);
+    return { deleted: true };
   }
 
-  public async listRecycleBin(userIdInput?: string): Promise<ReadonlyArray<IFlower>> {
-    const userId = await this.resolveUserId(userIdInput);
-    const recycleBin = await this.prisma.flower.findMany({
-      where: { userId, isDeleted: true },
-      include: { images: true },
-      orderBy: { updatedAt: 'desc' },
-    });
-
-    return recycleBin.map(mapFlower);
-  }
-
-  public async restoreFlower(flowerId: string, userIdInput?: string): Promise<IFlower> {
-    const userId = await this.resolveUserId(userIdInput);
-    const flower = await this.prisma.flower.findFirst({
-      where: { id: flowerId, userId, isDeleted: true },
-    });
-
-    if (!flower) {
-      throw new NotFoundException('回收站中未找到该植株');
-    }
-
-    await this.prisma.flower.update({
-      where: { id: flowerId },
-      data: {
-        isDeleted: false,
-        deletedAt: null,
-        pendingPurgeAt: null,
-      },
-    });
-
-    return this.getFlowerById(flowerId, userId);
-  }
-
-  public async purgeFlower(flowerId: string, userIdInput?: string): Promise<{ removedId: string }> {
-    const userId = await this.resolveUserId(userIdInput);
+  private async findOwned(userId: string, flowerId: string): Promise<FlowerWithImages> {
     const flower = await this.prisma.flower.findFirst({
       where: { id: flowerId, userId },
+      include: { images: COVER_IMAGE_SELECT },
     });
-
     if (!flower) {
-      throw new NotFoundException('植株不存在');
+      throw new NotFoundException({ code: 'NOT_FOUND', message: '没找到相关内容。' });
     }
 
-    await this.prisma.flower.delete({ where: { id: flowerId } });
-
-    return { removedId: flowerId };
+    return flower;
   }
 
-  public async syncFlowersBatch(
-    payloads: ReadonlyArray<{
-      id: string;
-      createdAt: string;
-      updatedAt?: string;
-      isDeleted?: boolean;
-      deletedAt?: string;
-      pendingPurgeAt?: string;
-    } & UpsertFlowerDto>,
-    userIdInput?: string,
-  ): Promise<FlowerCenterResponse> {
-    const userId = await this.resolveUserId(userIdInput);
-
-    await this.prisma.$transaction(async (transaction) => {
-      for (const payload of payloads) {
-        // 防止越权：检查花是否属于其他用户
-        const existing = await transaction.flower.findFirst({
-          where: { id: payload.id },
-          select: { userId: true },
-        });
-        if (existing && existing.userId !== userId) {
-          throw new UnauthorizedException('您无权同步此花卉');
-        }
-
-        await transaction.flower.upsert({
-          where: { id: payload.id },
-          update: {
-            userId,
-            name: payload.name.trim(),
-            nickname: normalizeOptionalString(payload.nickname),
-            category: payload.category,
-            placement: payload.placement,
-            careDifficulty: payload.careDifficulty,
-            careStatus: payload.careStatus,
-            purchasedAt: payload.purchasedAt ? new Date(payload.purchasedAt) : null,
-            priceInCents: payload.priceInCents ?? null,
-            note: normalizeOptionalString(payload.note),
-            coverImageId: payload.coverImageId?.trim() || null,
-            lastWateredAt: payload.lastWateredAt ? new Date(payload.lastWateredAt) : null,
-            lastFertilizedAt: payload.lastFertilizedAt ? new Date(payload.lastFertilizedAt) : null,
-            updatedAt: payload.updatedAt ? new Date(payload.updatedAt) : new Date(),
-            isDeleted: payload.isDeleted ?? false,
-            deletedAt: payload.deletedAt ? new Date(payload.deletedAt) : null,
-            pendingPurgeAt: payload.pendingPurgeAt ? new Date(payload.pendingPurgeAt) : null,
-          },
-          create: {
-            id: payload.id,
-            userId,
-            name: payload.name.trim(),
-            nickname: normalizeOptionalString(payload.nickname),
-            category: payload.category,
-            placement: payload.placement,
-            careDifficulty: payload.careDifficulty,
-            careStatus: payload.careStatus,
-            purchasedAt: payload.purchasedAt ? new Date(payload.purchasedAt) : null,
-            priceInCents: payload.priceInCents ?? null,
-            note: normalizeOptionalString(payload.note),
-            coverImageId: payload.coverImageId?.trim() || null,
-            lastWateredAt: payload.lastWateredAt ? new Date(payload.lastWateredAt) : null,
-            lastFertilizedAt: payload.lastFertilizedAt ? new Date(payload.lastFertilizedAt) : null,
-            createdAt: new Date(payload.createdAt),
-            updatedAt: payload.updatedAt ? new Date(payload.updatedAt) : new Date(payload.createdAt),
-            isDeleted: payload.isDeleted ?? false,
-            deletedAt: payload.deletedAt ? new Date(payload.deletedAt) : null,
-            pendingPurgeAt: payload.pendingPurgeAt ? new Date(payload.pendingPurgeAt) : null,
-          },
-        });
-
-        await transaction.flowerImage.deleteMany({ where: { flowerId: payload.id } });
-
-        if (payload.images.length > 0) {
-          await transaction.flowerImage.createMany({
-            data: payload.images.map(image => ({
-              id: image.id || createEntityId('flower-image'),
-              flowerId: payload.id,
-              url: image.url,
-              compressedUrl: image.compressedUrl ?? null,
-              createdAt: new Date(image.createdAt),
-            })),
-          });
-        }
-      }
-    });
-
-    return this.getFlowerCenter(userId);
-  }
-
-  public async cleanupRecycleBin(userIdInput?: string): Promise<void> {
-    const userId = await this.resolveUserId(userIdInput);
-    await this.cleanupRecycleBinByUserId(userId);
-  }
-
-  private async cleanupRecycleBinByUserId(userId: string): Promise<void> {
-
-    await this.prisma.flower.deleteMany({
-      where: {
-        userId,
-        isDeleted: true,
-        pendingPurgeAt: {
-          lte: new Date(),
-        },
-      },
-    });
+  private assertOwnedUpload(userId: string, url: string): void {
+    if (!isUserUploadUrl(userId, url)) {
+      throw new NotFoundException({ code: 'NOT_FOUND', message: '没找到相关内容。' });
+    }
   }
 }

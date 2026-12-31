@@ -1,23 +1,19 @@
-import type { IUser } from '@florist/contracts';
-import { Body, Controller, Get, Put } from '@nestjs/common';
+import { Body, Controller, Get, Patch } from '@nestjs/common';
 import { CurrentUserId } from '../../common/decorators/current-user-id.decorator';
-import { UpdateCurrentUserDto } from './dto/update-current-user.dto';
+import { UpdateUserDto } from './dto/update-user.dto';
 import { UsersService } from './users.service';
 
 @Controller('users')
 export class UsersController {
   public constructor(private readonly usersService: UsersService) {}
 
-  @Get('current')
-  public getCurrentUser(@CurrentUserId() userId?: string): Promise<IUser> {
-    return this.usersService.getCurrentUser(userId);
+  @Get('me')
+  public getMe(@CurrentUserId() userId: string) {
+    return this.usersService.getMe(userId);
   }
 
-  @Put('current')
-  public updateCurrentUser(
-    @CurrentUserId() userId: string | undefined,
-    @Body() payload: UpdateCurrentUserDto,
-  ): Promise<IUser> {
-    return this.usersService.updateCurrentUser(payload, userId);
+  @Patch('me')
+  public updateMe(@CurrentUserId() userId: string, @Body() dto: UpdateUserDto) {
+    return this.usersService.updateMe(userId, dto);
   }
 }
